@@ -1,0 +1,11 @@
+{
+  "game": "idle-space-cowboy",
+  "prompt_prefix": "2D game asset, comic style with thick black outlines, space western theme, flat cel shading, ",
+  "prompt_suffix": ", single object, centered, plain background, no text",
+  "negative": "text, letters, watermark, logo, gore, blood, realistic photo, pixel art, blurry, cropped",
+  "padding_pct": 6,
+  "default_size": "256x256",
+  "default_workflow": "zimage_transparent",
+  "gemini_for": ["character", "boss", "recurring_monster", "cutscene", "with_reference"],
+  "notes": "Startwert. Hintergründe (Biome, Weltall) mit zimage_opaque und Querformat-Größe anlegen. Meilenstein 6 schärft das nach."
+}
