@@ -36,7 +36,21 @@ Voraussetzungen, alle kostenlos:
 Modelle (nur Lizenzen mit erlaubter kommerzieller Nutzung, siehe `CLAUDE.md`):
 Z-Image Turbo, SDXL Base 1.0 (plus geprüfte LoRAs), Flux.1 Schnell, BiRefNet.
 
-Schritte:
+### Pflicht bei AMD unter Windows: zwei Umgebungsvariablen
+
+Ohne diese beiden Variablen stürzt ComfyUI auf der RX 9070 beim ersten Bild mit
+`0xC0000005` (Access Violation in `libhipblaslt.dll` bzw. `rocblas.dll`) ab. Sie schalten die
+instabile hipBLASLt-Bibliothek ab:
+
+```powershell
+setx ROCBLAS_USE_HIPBLASLT 0
+setx TORCH_BLAS_PREFER_HIPBLASLT 0
+```
+
+Danach ComfyUI **komplett** beenden (auch im Infobereich der Taskleiste) und neu starten.
+`gen_asset.py check` warnt, wenn eine der beiden fehlt.
+
+### Schritte
 
 1. Repo klonen, z. B. nach `C:\Users\<du>\source\asset-pipeline`.
 2. Python-Umgebung anlegen:
@@ -45,6 +59,8 @@ Schritte:
    .\.venv\Scripts\pip install -r requirements.txt
    ```
 3. `config.example.json` nach `config.json` kopieren und Pfade prüfen (`config.json` ist nicht im Git).
+   **Port prüfen:** Die ComfyUI-Desktop-App lauscht oft auf Port `8000`, nicht `8188`. Die richtige
+   Adresse steht in ComfyUI unter Settings → Server-Config bzw. in der Adresszeile der App.
 4. Umgebungsvariablen setzen (einmalig, danach neues Terminal öffnen):
    ```powershell
    setx ASSET_PIPELINE_DIR "C:\Users\<du>\source\asset-pipeline"
@@ -59,7 +75,9 @@ Schritte:
 ## Workflows aus ComfyUI exportieren
 
 1. In ComfyUI den Workflow bauen (z. B. Prompt -> Z-Image -> BiRefNet -> Save Image).
-2. Die Nodes, die das Skript befüllt, **umbenennen** (Rechtsklick -> Title):
+   **Subgraphs vorher auflösen** (Rechtsklick -> Unpack Subgraph): Beim API-Export gehen die Titel
+   eines zusammengefassten Bausteins verloren, nur die inneren Bausteine behalten ihre Titel.
+2. Die Nodes, die das Skript befüllt, **umbenennen** (Rechtsklick -> Title), in Großbuchstaben:
    `IN_PROMPT`, `IN_NEGATIVE` (falls vorhanden), `IN_SEED`, `IN_SIZE`, `OUT_IMAGE`.
    Für Workflows mit Referenzbild zusätzlich `IN_IMAGE`.
 3. Menü -> Workflow -> **Export (API)** und als `workflows/<name>.json` speichern.
@@ -68,7 +86,7 @@ Mitgelieferte Workflow-Namen (die Dateien exportierst du selbst):
 
 | Datei | Inhalt |
 |---|---|
-| `zimage_transparent.json` | Z-Image Turbo + BiRefNet, PNG mit Alpha. Standard für Icons, Items, Knöpfe |
+| `zimage_transparent.json` | **vorhanden.** Z-Image Turbo (8 Schritte) + BiRefNet v2 (`RemoveBackground`), PNG mit Alpha. Standard für Icons, Items, Knöpfe |
 | `zimage_opaque.json` | Z-Image Turbo ohne Freistellen. Hintergründe |
 | `sdxl_icon.json` | SDXL + Stil-LoRA + BiRefNet. Schnelle Massenware |
 | `flux_schnell.json` | Flux.1 Schnell + BiRefNet. Wenn der Prompt genau eingehalten werden muss |

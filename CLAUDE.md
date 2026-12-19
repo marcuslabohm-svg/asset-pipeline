@@ -24,6 +24,9 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
    - Erlaubt: Z-Image Turbo/Base (Apache 2.0), SDXL Base 1.0 (OpenRAIL++), Flux.1 **Schnell**
      (Apache 2.0), BiRefNet (MIT), Qwen-Image (Apache 2.0).
    - Nicht erlaubt: Flux.1 Dev, RMBG-2.0 (nur nicht-kommerziell), LoRAs ohne geprüfte Lizenz.
+   - Modellnamen aus diesen Eingängen lesen: `UNETLoader.unet_name`, `CheckpointLoaderSimple.ckpt_name`,
+     `LoraLoader.lora_name`, `LoadBackgroundRemovalModel.bg_removal_name`. Vergleich per Muster,
+     z. B. `z_image*`, `birefnet*`, `sd_xl_base_1.0*`, `flux1-schnell*`.
 4. **Geheimnisse** nur aus Umgebungsvariablen (`GEMINI_API_KEY`). Nie in Dateien, Logs oder Commits.
 5. **Kandidaten nie ins Spiele-Repo committen**, nur übernommene Assets.
 
@@ -71,6 +74,14 @@ tests/                    pytest, ComfyUI und Gemini gemockt
 - `GET /history/{prompt_id}` pollen (1 s Abstand, Timeout aus der Config), dann
   Bilder des `OUT_IMAGE`-Nodes per `GET /view?filename=…&subfolder=…&type=output` laden.
 - `check`: `GET /system_stats` (erreichbar? GPU?), `GET /object_info` (fehlende Node-Typen erkennen).
+  Außerdem prüfen, ob `ROCBLAS_USE_HIPBLASLT=0` und `TORCH_BLAS_PREFER_HIPBLASLT=0` gesetzt sind
+  (Windows-Benutzervariablen). Fehlen sie: deutliche Warnung mit dem `setx`-Befehl aus der README,
+  denn ohne sie stürzt ComfyUI auf der RX 9070 ab.
+- Port nicht fest annehmen: ComfyUI Desktop nutzt oft `8000`. Ist `comfyui_url` nicht erreichbar,
+  in der Fehlermeldung auf beide üblichen Ports (8000, 8188) hinweisen.
+- Erster echter Workflow: `workflows/zimage_transparent.json` (Z-Image Turbo, 8 Schritte, cfg 1,
+  kein `IN_NEGATIVE`, Freistellen mit `RemoveBackground` + `InvertMask` + `JoinImageWithAlpha`).
+  Den Seed in `IN_SEED` immer überschreiben, sonst erzeugt jeder Lauf dasselbe Bild.
 - Varianten: gleicher Prompt, Seeds `seed, seed+1, …`. Ohne `--seed` zufälligen Start-Seed wählen und loggen.
 
 ## Gemini-Backend (`pipeline/gemini.py`)
@@ -168,6 +179,29 @@ Marcus sie im Explorer öffnen kann.
    abgleichen (vorhandene Gemini-Prompts dort lesen und daraus Präfixe ableiten, Marcus vorlegen).
 7. **Anbindung der Spiele-Repos**: je Spiel ein PR im Spiele-Repo mit dem Abschnitt aus
    `docs/claude-abschnitt-spiele.md`, `assets_gen/`-Ordner, `.gitignore`-Eintrag, `.gdignore`.
+8. **Asset-Runner** (Ablauf mit möglichst wenig Handarbeit, siehe unten): `repos.json`,
+   Befehl `contact-sheet`, `docs/runner.md` mit dem Auftrag für die geplante Aufgabe.
+
+## Asset-Runner (Meilenstein 8)
+
+Ziel: Marcus muss nur noch Pull Requests in den Spiele-Repos mergen oder kommentieren.
+
+- `repos.json` (im Git) listet die Spiele-Repos mit lokalem Pfad und `--game`-Namen.
+- `gen_asset.py contact-sheet --repo <pfad> --id <id>` legt alle Varianten eines Wunsches
+  nummeriert nebeneinander in ein Bild (`assets_gen/candidates/<id>/sheet.png`).
+- `docs/runner.md` ist der Auftrag, den eine geplante Aufgabe in der Claude-App auf Marcus' PC
+  ausführt. Ablauf je Lauf:
+  1. `check`; scheitert er, Lauf abbrechen und Marcus kurz Bescheid geben.
+  2. Für jedes Repo aus `repos.json`: `git pull` auf `main`, offene Wünsche lesen.
+     Offene PRs des Runners auf neue Kommentare prüfen (z. B. „Variante 3“ oder „neu: dunkler“)
+     und umsetzen.
+  3. `batch` mit `--max-gemini` aus `repos.json` (Standard 5 pro Lauf) und `--yes`.
+  4. Pro Wunsch das Kontaktblatt ansehen und die Variante wählen, die Prompt und Stil am besten
+     trifft (Freistellung sauber, nichts abgeschnitten, kein Text im Bild). Taugt keine: einmal
+     mit neuem Seed wiederholen, danach als `rejected` mit Begründung markieren.
+  5. `accept`, dann je Repo **ein** Branch `assets/<datum>` und ein PR. Im PR-Text pro Asset:
+     gewählte Variante, Begründung in einem Satz, Backend, Kosten (Anzahl Gemini-Bilder).
+  6. Nie direkt auf `main` pushen, nie fremde Dateien ändern.
 
 ## Prüfen vor jedem PR
 
