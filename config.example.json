@@ -1,0 +1,6 @@
+{
+  "comfyui_url": "http://127.0.0.1:8188",
+  "comfyui_timeout_s": 600,
+  "gemini_model": "<Modell-ID wie im bestehenden Gemini-Code>",
+  "default_workflow": "zimage_transparent"
+}
