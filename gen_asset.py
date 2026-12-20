@@ -43,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
                      help="gemini kostet pro Bild und wird nur genutzt, wenn hier angegeben")
     one.add_argument("--ref", action="append", help="Referenzbild für Gemini (mehrfach erlaubt)")
     one.add_argument("--opaque", action="store_true", help="nicht freistellen (Hintergründe)")
+    one.add_argument("--kind", help="Asset-Art, z. B. icon oder flat: fügt den Baustein aus dem Stil an")
     one.add_argument("--repo", type=Path, help="Spiele-Repo: Kandidaten nach <repo>/assets_gen/candidates/<name>/")
 
     acc = commands.add_parser("accept", help="Variante nachbearbeiten, an den finalen Pfad kopieren, Log schreiben")
@@ -83,7 +84,7 @@ def cmd_one(args: argparse.Namespace) -> int:
     wish = {
         "id": args.name, "prompt": args.prompt, "size": args.size, "variants": args.variants,
         "seed": args.seed, "workflow": args.workflow, "backend": args.backend, "refs": args.ref or [],
-        "transparent": False if args.opaque else None,
+        "transparent": False if args.opaque else None, "kind": args.kind,
     }
     try:
         config = load_config()

@@ -1,11 +1,17 @@
 {
   "game": "comic-kitchen",
-  "prompt_prefix": "children's game asset, friendly cartoon comic style, bold clean outlines, bright cheerful colors, soft shading, ",
-  "prompt_suffix": ", single object, centered, plain background, no text",
-  "negative": "text, letters, watermark, logo, scary, violent, realistic photo, blurry, cropped",
+  "prompt_prefix": "A children's picture book illustration drawn by hand with coloured pencils on textured paper. ",
+  "prompt_suffix": ". Soft coloured-pencil texture and fine grain inside the colour areas, gentle light hatching for shading. A bold, confident dark brown-black outline of fairly even thickness surrounds the whole object and its main parts, slightly hand-drawn and a little wobbly. Warm, friendly palette: honey and caramel wood tones, cream, muted greens, soft pinks and blues, small bright accents. Rounded, simple shapes, cheerful and calm, for children aged 4 to 8. Not vector art, no glossy plastic highlights, no smooth gradients, no photographic lighting, no text or letters.",
+  "negative": "vector art, sticker, clip art, glossy, shiny highlights, smooth gradient, 3d render, photo, realistic, text, letters, watermark, scary, violent, blurry, cropped",
   "padding_pct": 6,
   "default_size": "512x512",
   "default_workflow": "zimage_transparent",
   "gemini_for": ["character", "title_screen", "app_icon", "with_reference"],
-  "notes": "Startwert. Meilenstein 6 gleicht Präfix und Farben mit den vorhandenen Gemini-Bildern im Repo ab. Prompts auf Englisch, weil die lokalen Modelle Englisch am besten verstehen."
+  "kinds": {
+    "flat": "Flat 2D drawing seen straight from the front or side, flat colours, no perspective.",
+    "counter": "2.5D look: drawn with clear volume, seen from the front and slightly from above (camera about 30 degrees above, looking down onto a counter top), so top surfaces and openings are visible. Gentle form shading with hatching, light from the top left. Not 3D-rendered, no plastic shine.",
+    "background": "Wide scene that fills the whole image edge to edge, calm areas where game objects will be placed, no characters, no text."
+  },
+  "transparent_suffix": "Only this one object, centred, fully visible, nothing cut off. On a plain, solid, pure white background, no shadow on the ground.",
+  "notes": "Abgeleitet aus docs/Asset_Auftraege.md (Stil-, 2D-, 2,5D-Baustein) und Variante E aus dem Stiltest (Buntstift statt Vektor-Look). Hintergrund weiß statt grün, weil BiRefNet freistellt (nicht Chroma-Key). Prompts auf Englisch, nur das Motiv, z. B. 'One single banana, big and friendly, seen from the side. No face.'"
 }

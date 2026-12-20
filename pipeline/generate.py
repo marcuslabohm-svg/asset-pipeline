@@ -12,7 +12,7 @@ from typing import Callable
 
 from .comfy import TITLE_OUT, ComfyClient, ComfyUnreachable, Workflow, apply_inputs, remove_background
 from .config import REPO_ROOT
-from .gemini import WHITE_BACKGROUND, GeminiClient, aspect_ratio
+from .gemini import GeminiClient, aspect_ratio
 from .licenses import classify
 
 # Loader nodes whose model file is "the" model of a workflow (for the log).
@@ -153,10 +153,6 @@ def generate_gemini(job: Job, gemini: GeminiClient, ref_paths: list[Path], folde
         result.candidates.append(Candidate(variant=index + 1, seed=None, path=str(path), needs_bg_removal=needs_bg_removal))
     write_meta(result)
     return result
-
-
-def gemini_prompt(prompt_full: str, transparent: bool) -> str:
-    return prompt_full + (WHITE_BACKGROUND if transparent else "")
 
 
 def write_meta(result: Result) -> Path:

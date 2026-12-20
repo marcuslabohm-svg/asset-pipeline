@@ -163,9 +163,19 @@ Im Spiele-Repo gehören dazu:
 ## Stile (`styles/<spiel>.json`)
 
 Felder: `prompt_prefix`, `prompt_suffix`, `negative`, `padding_pct`, `default_size`,
-`default_workflow`, `gemini_for` (Liste von Asset-Arten, die immer Gemini nutzen), `notes`.
-Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`. Stil-Dateien pflegt Marcus;
-Änderungen daran nur auf Wunsch.
+`default_workflow`, `gemini_for` (Liste von Asset-Arten, die immer Gemini nutzen), `notes`, optional:
+- `kinds`: Asset-Art -> Baustein, z. B. `flat` (2D von vorne/der Seite), `counter` (2,5D von schräg oben),
+  `icon`, `background`. Ausgewählt über `"kind"` im Wunsch oder `one --kind`.
+- `transparent_suffix`: Hintergrund-Baustein für freigestellte Assets (Standard: reines Weiß, kein Schatten).
+  Weiß statt Grün, weil BiRefNet freistellt und „Löcher schließen“ weißen Rand-Hintergrund erwartet.
+- `reference_suffix`: Satz für Gemini-Aufträge mit Referenzbild.
+
+Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`, danach je nach Fall der Art-Baustein,
+der Referenz-Satz (nur Gemini mit `refs`) und `transparent_suffix` (nur freigestellte Assets).
+Der Prompt beschreibt nur das Motiv, auf Englisch. Die Stile leiten sich aus den Prompt-Bausteinen in
+`docs/Asset_Auftraege.md` der Spiele ab; ändert sich dort der Stil-Baustein, den Stil hier nachziehen.
+Z-Image Turbo nutzt keinen Negativ-Prompt (`negative` wirkt nur bei Workflows mit `IN_NEGATIVE`).
+Stil-Dateien pflegt Marcus; Änderungen daran nur auf Wunsch.
 
 ## CLI-Verhalten
 
