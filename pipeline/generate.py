@@ -83,6 +83,16 @@ def candidates_dir(asset_id: str, game: str, repo: Path | None) -> Path:
     return REPO_ROOT / "output" / game / asset_id
 
 
+def prepare_folder(folder: Path) -> None:
+    """Create the candidates folder; in a game repo also candidates/.gdignore so Godot skips the
+    raw images (they still carry ComfyUI metadata and never belong in the game)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.parent.name == "candidates" and folder.parent.parent.name == "assets_gen":
+        (folder.parent / ".gdignore").touch()
+    for old in folder.glob("v*.png"):  # never mix candidates of two runs
+        old.unlink()
+
+
 def pipeline_commit() -> str:
     try:
         return subprocess.run(
@@ -96,9 +106,7 @@ def generate_local(job: Job, workflow: Workflow, client: ComfyClient, folder: Pa
                    progress: Callable[[str], None] = print) -> Result:
     model, licenses, unchecked = model_info(workflow)
     result = Result(job=job, model=model, license=licenses, license_unchecked=unchecked, folder=folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("v*.png"):  # never mix candidates of two runs
-        old.unlink()
+    prepare_folder(folder)
     output_node = workflow.titles[TITLE_OUT][0]
     for index in range(job.variants):
         seed = job.seed + index
@@ -124,9 +132,7 @@ def generate_gemini(job: Job, gemini: GeminiClient, ref_paths: list[Path], folde
     """Gemini variants. Transparent assets go through remove_bg in ComfyUI if it runs; otherwise
     the white-background image is kept and marked needs_bg_removal."""
     result = Result(job=job, model=gemini.model, license=GEMINI_LICENSE, license_unchecked=False, folder=folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("v*.png"):
-        old.unlink()
+    prepare_folder(folder)
     width, height = (int(x) for x in job.size.split("x"))
     ratio = aspect_ratio(width, height)
     for index in range(job.variants):

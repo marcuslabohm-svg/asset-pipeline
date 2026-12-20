@@ -26,6 +26,13 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
    - Nicht erlaubt: Flux.1 Dev, RMBG-2.0 (nur nicht-kommerziell), LoRAs ohne geprüfte Lizenz.
 4. **Geheimnisse** nur aus Umgebungsvariablen (`GEMINI_API_KEY`). Nie in Dateien, Logs oder Commits.
 5. **Kandidaten nie ins Spiele-Repo committen**, nur übernommene Assets.
+6. **Keine Metadaten in den Spielen.** ComfyUI schreibt Prompt und Workflow als Text-Chunks in jede PNG.
+   `strip_metadata` (`pipeline/metadata.py`) ist immer der letzte Schritt vor dem Export: Bild nur aus den
+   Pixeldaten neu aufbauen (gleicher Modus, Alpha und Palette bleiben), ohne pnginfo/EXIF/XMP/ICC speichern,
+   danach die Datei neu lesen und abbrechen, wenn noch `prompt`, `workflow`, `parameters`, `exif`, `xmp`
+   oder irgendein anderer Nicht-Pixel-Chunk drin ist. Die Rohbilder mit Metadaten bleiben in
+   `assets_gen/candidates/` (nie im Git, mit `.gdignore`). Wer ein Bild an der Pipeline vorbei ins Spiel
+   bringt, prüft es vorher: `python -m pipeline.metadata <ordner> [--fix]`.
 
 ## Verzeichnisstruktur (Ziel)
 
@@ -91,9 +98,9 @@ Reihenfolge für Assets mit `transparent: true`:
 2. Fast transparente Randpixel (Alpha < 8) auf 0 setzen, gegen Halos.
 3. Auf den sichtbaren Inhalt zuschneiden, dann mit `padding_pct` aus dem Stil gleichmäßig auffüllen.
 4. Auf Zielgröße skalieren (LANCZOS), Seitenverhältnis halten, zentrieren.
-5. Als PNG speichern, ohne `optimize`.
+5. Als PNG speichern, dann `strip_metadata` (speichert mit `optimize=True` neu und prüft).
 
-Hintergründe (`transparent: false`): nur auf Zielgröße skalieren/zuschneiden (Mitte).
+Hintergründe (`transparent: false`): nur auf Zielgröße skalieren/zuschneiden (Mitte), danach ebenfalls `strip_metadata`.
 Generiert wird in der nativen Modellgröße (Z-Image/SDXL/Flux: 1024 px Kante), erst danach skaliert.
 
 ## Wunschliste im Spiele-Repo (`assets_gen/requests.json`)
@@ -174,5 +181,6 @@ Marcus sie im Explorer öffnen kann.
 ## Prüfen vor jedem PR
 
 - `pytest` grün.
+- Neue oder geänderte Bilder im Spiele-Repo: `python -m pipeline.metadata <spiele-repo>` meldet 0 mit Metadaten.
 - `python gen_asset.py check` gegen das echte ComfyUI, wenn es läuft (sonst im PR vermerken).
 - Ab Meilenstein 2: ein echtes Testbild erzeugen und den Pfad im PR nennen.
