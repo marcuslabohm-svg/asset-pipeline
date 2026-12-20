@@ -1,10 +1,13 @@
 """ComfyUI: loading API-format workflows and talking to the HTTP server."""
 from __future__ import annotations
 
+import copy
 import json
+import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
@@ -147,6 +150,7 @@ class ComfyClient:
         self.base_url = base_url.rstrip("/")
         self.timeout_s = timeout_s
         self.session = session or requests.Session()
+        self.client_id = uuid.uuid4().hex
 
     def _get_json(self, path: str, timeout: float) -> Any:
         try:
@@ -165,3 +169,94 @@ class ComfyClient:
 
     def object_info(self) -> dict[str, Any]:
         return self._get_json("/object_info", timeout=60)
+
+    def queue_prompt(self, prompt: dict[str, Any]) -> str:
+        """POST /prompt, returns the prompt_id."""
+        body = {"prompt": prompt, "client_id": self.client_id}
+        try:
+            response = self.session.post(f"{self.base_url}/prompt", json=body, timeout=30)
+        except requests.RequestException as error:
+            raise ComfyUnreachable(f"ComfyUI unter {self.base_url} antwortet nicht ({error.__class__.__name__}).") from None
+        if response.status_code != 200:
+            raise ComfyRunError(f"ComfyUI lehnt den Workflow ab: {_describe_rejection(response)}")
+        return response.json()["prompt_id"]
+
+    def wait_for(self, prompt_id: str, sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+        """Poll GET /history/{id} every second until the run is done; returns its history entry."""
+        deadline = clock() + self.timeout_s
+        while True:
+            entry = self._get_json(f"/history/{prompt_id}", timeout=30).get(prompt_id)
+            if entry:
+                status = entry.get("status", {})
+                if status.get("status_str") == "error":
+                    raise ComfyRunError(f"ComfyUI-Fehler: {_describe_error(status)}")
+                if status.get("completed", True):
+                    return entry
+            if clock() >= deadline:
+                raise ComfyRunError(f"Zeitüberschreitung nach {self.timeout_s} s (comfyui_timeout_s in config.json).")
+            sleep(1)
+
+    def fetch_image(self, image: dict[str, str]) -> bytes:
+        params = {"filename": image["filename"], "subfolder": image.get("subfolder", ""), "type": image.get("type", "output")}
+        try:
+            response = self.session.get(f"{self.base_url}/view", params=params, timeout=60)
+        except requests.RequestException as error:
+            raise ComfyUnreachable(f"ComfyUI unter {self.base_url} antwortet nicht ({error.__class__.__name__}).") from None
+        if response.status_code != 200:
+            raise ComfyRunError(f"Bild {image['filename']} nicht abrufbar: HTTP {response.status_code}")
+        return response.content
+
+    def run(self, prompt: dict[str, Any], output_node: str) -> list[bytes]:
+        """Queue a workflow, wait for it and return the PNG bytes of the output node."""
+        entry = self.wait_for(self.queue_prompt(prompt))
+        images = entry.get("outputs", {}).get(output_node, {}).get("images", [])
+        if not images:
+            raise ComfyRunError(f"ComfyUI hat am Node {output_node} (OUT_IMAGE) kein Bild geliefert.")
+        return [self.fetch_image(image) for image in images]
+
+
+class ComfyRunError(Exception):
+    """ComfyUI answered, but the run failed."""
+
+
+def _describe_rejection(response: requests.Response) -> str:
+    try:
+        data = response.json()
+    except ValueError:
+        return f"HTTP {response.status_code}"
+    parts = [data.get("error", {}).get("message", f"HTTP {response.status_code}")]
+    for node_id, node_error in (data.get("node_errors") or {}).items():
+        for error in node_error.get("errors", []):
+            parts.append(f"Node {node_id} ({node_error.get('class_type', '?')}): {error.get('message')} {error.get('details', '')}".strip())
+    return "; ".join(parts)
+
+
+def _describe_error(status: dict[str, Any]) -> str:
+    for kind, data in status.get("messages", []):
+        if kind == "execution_error":
+            return f"Node {data.get('node_id')} ({data.get('node_type')}): {data.get('exception_message', '').strip()}"
+    return "unbekannter Fehler"
+
+
+def apply_inputs(workflow: Workflow, prompt: str, seed: int, width: int, height: int,
+                 negative: str = "", filename_prefix: str = "") -> dict[str, Any]:
+    """A copy of the workflow with prompt, seed and size filled into the titled nodes."""
+    nodes = copy.deepcopy(workflow.nodes)
+
+    def set_first(title: str, names: tuple[str, ...], value: Any) -> None:
+        node_inputs = nodes[workflow.titles[title][0]]["inputs"]
+        name = next(n for n in names if n in node_inputs)
+        node_inputs[name] = value
+
+    set_first(TITLE_PROMPT, PROMPT_INPUTS, prompt)
+    set_first(TITLE_SEED, SEED_INPUTS, seed)
+    size_inputs = nodes[workflow.titles[TITLE_SIZE][0]]["inputs"]
+    size_inputs["width"], size_inputs["height"] = width, height
+    if negative and workflow.titles.get(TITLE_NEGATIVE):
+        set_first(TITLE_NEGATIVE, PROMPT_INPUTS, negative)
+    if filename_prefix:
+        out = nodes[workflow.titles[TITLE_OUT][0]]["inputs"]
+        if "filename_prefix" in out:
+            out["filename_prefix"] = filename_prefix
+    return nodes
