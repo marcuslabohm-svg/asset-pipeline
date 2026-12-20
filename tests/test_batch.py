@@ -1,0 +1,270 @@
+import json
+
+import pytest
+
+import gen_asset
+from pipeline import requests_file
+from pipeline.batch import PlanError, build_plan, gemini_budget, run_batch
+from pipeline.comfy import ComfyClient
+from pipeline.config import load_config
+from pipeline.gemini import GeminiClient
+from pipeline.styles import load_style
+from test_gemini import ComfyWithUpload, GeminiSession
+from test_generate import FakeSession
+
+
+@pytest.fixture
+def config():
+    return load_config()
+
+
+@pytest.fixture
+def style(config):
+    return load_style(config.styles_dir, "comic-kitchen")
+
+
+@pytest.fixture
+def key(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+
+
+def wish(asset_id, **extra):
+    return {"id": asset_id, "out": f"assets/{asset_id}.png", "prompt": f"a {asset_id}", "variants": 1,
+            "status": "open", **extra}
+
+
+def game(tmp_path, *wishes):
+    (tmp_path / "assets_gen").mkdir()
+    requests_file.requests_path(tmp_path).write_text(json.dumps(list(wishes)), encoding="utf-8")
+    return tmp_path
+
+
+def statuses(repo):
+    return {w["id"]: w["status"] for w in requests_file.load(repo)}
+
+
+class Runner:
+    """run_batch with fake ComfyUI and Gemini; records confirm questions and Gemini calls."""
+
+    def __init__(self, repo, style, config, comfy=None, answer=True):
+        self.repo, self.style, self.config = repo, style, config
+        self.comfy_session = comfy if comfy is not None else ComfyWithUpload()
+        self.gemini_session = GeminiSession()
+        self.questions = []
+        self.answer = answer
+        self.output = []
+
+    def confirm(self, question):
+        self.questions.append(question)
+        return self.answer
+
+    def __call__(self, comfy_url="http://c", **kwargs):
+        comfy = ComfyClient(comfy_url, session=self.comfy_session) if comfy_url == "http://c" else ComfyClient(comfy_url)
+        gemini = GeminiClient("https://gemini.test", "gemini-test", session=self.gemini_session, sleep=lambda _: None)
+        return run_batch(self.repo, self.style, self.config, comfy, gemini, self.confirm,
+                         progress=self.output.append, **kwargs)
+
+
+# --- build_plan -------------------------------------------------------------
+
+def test_plan_defaults_come_from_style(style, config):
+    plan = build_plan({"id": "pear", "prompt": "a pear"}, style, config)
+    job = plan.job
+    assert (job.backend, job.workflow, job.variants, job.size, job.transparent) == \
+        ("local", style.default_workflow, 4, style.default_size, True)
+    assert job.prompt_full == style.full_prompt("a pear") and job.seed is not None
+
+
+def test_plan_opaque_picks_opaque_workflow(style, config):
+    plan = build_plan({"id": "bg", "prompt": "a kitchen", "transparent": False, "size": "1920x1080"}, style, config)
+    assert plan.job.workflow == "zimage_opaque" and plan.job.transparent is False
+
+
+def test_plan_gemini_resolves_refs_against_repo(tmp_path, style, config):
+    (tmp_path / "refs").mkdir()
+    (tmp_path / "refs" / "a.png").write_bytes(b"x")
+    plan = build_plan({"id": "hero", "prompt": "a hero", "backend": "gemini", "refs": ["refs/a.png"]},
+                      style, config, ref_base=tmp_path)
+    assert plan.is_gemini and plan.refs == [tmp_path / "refs" / "a.png"]
+    assert plan.job.seed is None and plan.job.refs == ["refs/a.png"]
+    assert plan.job.prompt_full.endswith("no shadow on the ground.")
+
+
+def test_plan_kind_hint_never_switches_backend(style, config):
+    plan = build_plan({"id": "chef", "prompt": "a chef", "kind": "character"}, style, config)
+    assert plan.job.backend == "local" and "für Gemini gedacht" in plan.hint
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"variants": 0}, "zwischen 1 und 16"),
+    ({"variants": True}, "zwischen 1 und 16"),
+    ({"backend": "dalle"}, "backend 'dalle' unbekannt"),
+    ({"transparent": "yes"}, "true oder false"),
+    ({"transparent": False, "workflow": "zimage_transparent"}, "passt nicht zu Workflow"),
+    ({"refs": ["missing.png"], "backend": "gemini"}, "Referenzbild missing.png fehlt"),
+    ({"seed": 5, "backend": "gemini"}, "gilt nur lokal"),
+    ({"prompt": " "}, "prompt fehlt"),
+    ({"id": "Bad Id"}, "ungültig"),
+    ({"size": "big"}, "ungültig"),
+    ({"workflow": "nope"}, "nope.json fehlt"),
+])
+def test_plan_rejects_bad_wishes(style, config, extra, message):
+    with pytest.raises(PlanError, match=message):
+        build_plan({"id": "x", "prompt": "p", **extra}, style, config)
+
+
+def test_gemini_budget_takes_whole_wishes_in_order(style, config):
+    plans = [build_plan({"id": f"g{i}", "prompt": "p", "backend": "gemini", "variants": n}, style, config)
+             for i, n in enumerate((2, 2, 1))]
+    allowed, over = gemini_budget(plans, 3)
+    assert [p.job.id for p in allowed] == ["g0", "g2"] and [p.job.id for p in over] == ["g1"]
+    assert gemini_budget(plans, None) == (plans, [])
+
+
+# --- run_batch --------------------------------------------------------------
+
+def test_batch_generates_open_local_wishes_only(tmp_path, style, config):
+    repo = game(tmp_path, wish("apple"), wish("pear", variants=2), wish("old", status="accepted"))
+    runner = Runner(repo, style, config, comfy=FakeSession())
+    summary = runner()
+    assert [asset_id for asset_id, _ in summary.generated] == ["apple", "pear"]
+    assert statuses(repo) == {"apple": "generated", "pear": "generated", "old": "accepted"}
+    assert len(runner.comfy_session.prompts) == 3
+    assert (repo / "assets_gen/candidates/pear/v2.png").exists()
+    assert (repo / "assets_gen/candidates/.gdignore").exists()
+    assert runner.questions == [] and summary.exit_code == 0
+
+
+def test_batch_comfy_down_aborts_without_gemini(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("apple"), wish("hero", backend="gemini"))
+    runner = Runner(repo, style, config)
+    summary = runner(comfy_url="http://127.0.0.1:9")
+    assert summary.aborted and summary.exit_code == 3
+    assert runner.gemini_session.bodies == [] and runner.questions == []
+    assert statuses(repo) == {"apple": "open", "hero": "open"}
+
+
+def test_batch_gemini_only_runs_without_comfy(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("hero", backend="gemini"))
+    runner = Runner(repo, style, config)
+    summary = runner(comfy_url="http://127.0.0.1:9")
+    assert summary.gemini_images == 1 and statuses(repo) == {"hero": "generated"}
+    meta = json.loads((repo / "assets_gen/candidates/hero/meta.json").read_text(encoding="utf-8"))
+    assert meta["candidates"][0]["needs_bg_removal"] is True
+
+
+def test_batch_asks_before_gemini_and_counts_images(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("apple"), wish("hero", backend="gemini", variants=2), wish("boss", backend="gemini"))
+    runner = Runner(repo, style, config)
+    summary = runner()
+    assert runner.questions == ["3 Gemini-Bild(er) erzeugen?"]
+    assert any("Gemini: 3 Bild(er) für 2" in line for line in runner.output)
+    assert summary.gemini_images == 3 and len(runner.gemini_session.bodies) == 3
+    assert runner.comfy_session.uploads == ["hero_v1.png", "hero_v2.png", "boss_v1.png"]  # freigestellt
+    assert set(statuses(repo).values()) == {"generated"}
+
+
+def test_batch_gemini_declined_runs_local_and_leaves_gemini_open(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("apple"), wish("hero", backend="gemini"))
+    runner = Runner(repo, style, config, answer=False)
+    summary = runner()
+    assert runner.gemini_session.bodies == []
+    assert summary.skipped == [("hero", "Gemini nicht bestätigt")]
+    assert statuses(repo) == {"apple": "generated", "hero": "open"}
+
+
+def test_batch_yes_skips_question_and_max_gemini_is_hard(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("a", backend="gemini", variants=2), wish("b", backend="gemini", variants=2))
+    runner = Runner(repo, style, config)
+    summary = runner(yes=True, max_gemini=3)
+    assert runner.questions == [] and len(runner.gemini_session.bodies) == 2
+    assert summary.skipped == [("b", "über --max-gemini 3")]
+    assert statuses(repo) == {"a": "generated", "b": "open"}
+
+
+def test_batch_max_gemini_zero_means_no_gemini(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("a", backend="gemini"))
+    runner = Runner(repo, style, config)
+    runner(yes=True, max_gemini=0)
+    assert runner.gemini_session.bodies == [] and statuses(repo) == {"a": "open"}
+
+
+def test_batch_without_key_fails_gemini_but_runs_local(tmp_path, style, config):
+    repo = game(tmp_path, wish("apple"), wish("hero", backend="gemini"))
+    summary = Runner(repo, style, config)()
+    assert summary.failed == [("hero", "GEMINI_API_KEY ist nicht gesetzt")]
+    assert statuses(repo) == {"apple": "generated", "hero": "open"} and summary.exit_code == 1
+
+
+def test_batch_collects_bad_wishes_and_goes_on(tmp_path, style, config):
+    repo = game(tmp_path, wish("Bad Id"), wish("apple"), wish("apple"), wish("pear", workflow="nope"))
+    summary = Runner(repo, style, config, comfy=FakeSession())()
+    reasons = dict(summary.failed)
+    assert "ungültig" in reasons["Bad Id"] and "mehrfach" in reasons["apple"] and "nope.json" in reasons["pear"]
+    assert summary.generated[0][0] == "apple" and summary.exit_code == 1
+
+
+def test_batch_only_and_unknown_id(tmp_path, style, config):
+    repo = game(tmp_path, wish("apple"), wish("pear"))
+    summary = Runner(repo, style, config, comfy=FakeSession())(only=["pear", "kiwi"])
+    assert [a for a, _ in summary.generated] == ["pear"]
+    assert summary.failed == [("kiwi", "steht nicht in der Wunschliste")]
+    assert statuses(repo) == {"apple": "open", "pear": "generated"}
+
+
+def test_batch_dry_run_changes_nothing(tmp_path, style, config, key):
+    repo = game(tmp_path, wish("apple"), wish("hero", backend="gemini"))
+    runner = Runner(repo, style, config)
+    runner(dry_run=True)
+    assert runner.comfy_session.prompts == [] and runner.gemini_session.bodies == [] and runner.questions == []
+    assert statuses(repo) == {"apple": "open", "hero": "open"}
+    assert "Probelauf: nichts erzeugt." in runner.output
+
+
+def test_set_status_keeps_other_fields_and_wishes(tmp_path):
+    repo = game(tmp_path, wish("apple", notes="Obstschale ä"), wish("pear"))
+    assert requests_file.set_status(repo, "apple", "generated")
+    wishes = requests_file.load(repo)
+    assert wishes[0] == {**wish("apple", notes="Obstschale ä"), "status": "generated"} and wishes[1] == wish("pear")
+    assert not requests_file.set_status(repo, "kiwi", "generated")
+    with pytest.raises(ValueError):
+        requests_file.set_status(repo, "apple", "done")
+
+
+# --- CLI --------------------------------------------------------------------
+
+def test_cli_batch_needs_wish_list(tmp_path, capsys):
+    assert gen_asset.main(["batch", "--game", "comic-kitchen", "--repo", str(tmp_path)]) == 2
+    assert "Keine Wunschliste" in capsys.readouterr().out
+
+
+def test_cli_batch_broken_wish_list(tmp_path, capsys):
+    (tmp_path / "assets_gen").mkdir()
+    requests_file.requests_path(tmp_path).write_text("{}", encoding="utf-8")
+    assert gen_asset.main(["batch", "--game", "comic-kitchen", "--repo", str(tmp_path)]) == 2
+    assert "Liste von Wünschen" in capsys.readouterr().out
+
+
+def test_cli_batch_comfy_down(tmp_path, capsys):
+    repo = game(tmp_path, wish("apple"))
+    assert gen_asset.main(["batch", "--game", "comic-kitchen", "--repo", str(repo)]) == 3
+    out = capsys.readouterr().out
+    assert "nichts auf Gemini umgestellt" in out
+
+
+def test_ask_without_console_says_no(monkeypatch, capsys):
+    def no_console(prompt):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", no_console)
+    assert gen_asset.ask("2 Gemini-Bild(er) erzeugen?") is False
+    monkeypatch.setattr("builtins.input", lambda prompt: "j")
+    assert gen_asset.ask("?") is True
+
+
+def test_accept_marks_wish_accepted(tmp_path, style, config):
+    repo = game(tmp_path, wish("apple"))
+    Runner(repo, style, config, comfy=FakeSession())()
+    assert gen_asset.main(["accept", "--repo", str(repo), "--id", "apple", "--variant", "1"]) == 0
+    assert statuses(repo) == {"apple": "accepted"}
+    assert (repo / "assets/apple.png").exists()

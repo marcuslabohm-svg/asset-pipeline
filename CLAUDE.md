@@ -44,6 +44,8 @@ pipeline/
   gemini.py               Gemini-Backend (Code aus dem Comic-Kitchen-Repo übernehmen)
   post.py                 Nachbearbeitung mit Pillow
   requests_file.py        liest/schreibt assets_gen/requests.json eines Spiele-Repos
+  batch.py                Wunsch -> Job (gemeinsam für one und batch), batch-Ablauf
+  metadata.py             strip_metadata, Prüfung auf Metadaten
   log.py                  assets_gen/log.jsonl
   licenses.py             ALLOWED_MODELS
 workflows/*.json          ComfyUI-Workflows im API-Format (exportiert Marcus)
@@ -126,8 +128,21 @@ nur auf dem PC. Format:
 ]
 ```
 
+- Pflicht: `id`, `prompt`. Alles andere hat Standardwerte: `size` und `workflow` aus dem Stil,
+  `variants` 4, `backend` local, `transparent` aus dem Workflow. `refs` sind relativ zum Spiele-Repo.
+  Optional `seed` (nur lokal) und `kind` (Asset-Art, z. B. `character`).
 - `status`: `open` -> `generated` (Kandidaten liegen bereit) -> `accepted` / `rejected`.
 - `backend`: `local` (Standard) oder `gemini`. Regeln, wann was, stehen im Stil des Spiels.
+  Steht `kind` in `gemini_for` des Stils, der Wunsch sagt aber `local`, gibt `batch` nur einen
+  Hinweis aus und bleibt lokal (kein stiller Wechsel).
+- Ein Wunsch verhält sich genau wie derselbe `one`-Aufruf (gemeinsame Prüfung in `pipeline/batch.py`).
+- `batch` prüft zuerst alle offenen Wünsche. Ungültige landen als Fehler in der Zusammenfassung,
+  die anderen laufen weiter. ComfyUI nicht erreichbar und lokale Wünsche offen: Abbruch mit Exit 3,
+  bevor irgendetwas erzeugt wird. Reine Gemini-Läufe brauchen ComfyUI nur zum Freistellen.
+- Gemini: Anzahl Bilder ausgeben, dann fragen (`--yes` überspringt; ohne Konsole = Nein).
+  `--max-gemini N` nimmt ganze Wünsche in Listenreihenfolge, der Rest bleibt `open`.
+- `requests.json` wird nach jedem Wunsch neu gelesen und atomar geschrieben, damit gleichzeitige
+  Änderungen an anderen Wünschen erhalten bleiben.
 - `batch` verarbeitet nur `open`, schreibt Kandidaten nach `assets_gen/candidates/<id>/v1.png …`
   und setzt `generated`.
 - `accept --id X --variant N` kopiert nach `out`, setzt `accepted`, schreibt das Log.
@@ -158,7 +173,7 @@ Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`. Stil-Dateien pfl
 |---|---|---|
 | `check` | alles bereit | 3 = ComfyUI nicht erreichbar, 4 = Workflow/Node-Titel fehlen, 5 = kein Gemini-Schlüssel (nur Warnung, wenn kein Gemini gebraucht) |
 | `one` | Kandidaten gespeichert, Pfade ausgegeben | 2 = falsche Argumente |
-| `batch` | Zusammenfassung: erzeugt / übersprungen / Fehler | bricht pro Asset nicht ab, sammelt Fehler |
+| `batch` | Zusammenfassung: erzeugt / übersprungen / Fehler | 1 = mindestens ein Wunsch fehlerhaft (sammelt, bricht nicht ab), 2 = Wunschliste fehlt/kaputt, 3 = ComfyUI nicht erreichbar |
 | `accept` | Datei kopiert, Log geschrieben | 6 = Variante existiert nicht |
 | `redo` | Bild neu erzeugt | 7 = Eintrag nicht im Log |
 

@@ -9,21 +9,19 @@ import argparse
 import sys
 from pathlib import Path
 
-from pipeline import log
+from pipeline import log, requests_file
 from pipeline.adopt import EXIT_NOT_IN_LOG, AdoptError, accept, redo
 from pipeline.check import EXIT_COMFY_UNREACHABLE, EXIT_NO_GEMINI_KEY, EXIT_OK, EXIT_WORKFLOW, run_check
 from pipeline.comfy import ComfyClient, ComfyRunError, ComfyUnreachable, WorkflowError, load_workflow, remove_background
 from pipeline.config import ConfigError, load_config
 from pipeline.gemini import GeminiClient, GeminiError
-from pipeline.generate import Job, candidates_dir, check_id, gemini_prompt, generate_gemini, generate_local, random_seed
-from pipeline.styles import StyleError, generation_size, load_style, parse_size
+from pipeline.batch import PlanError, build_plan, describe, execute, run_batch
+from pipeline.generate import candidates_dir
+from pipeline.styles import StyleError, load_style
 
 EXIT_BAD_ARGS = 2
 EXIT_RUN_FAILED = 1
-
-NOT_YET = {
-    "batch": 5,
-}
+NO_KEY = "FEHLER  GEMINI_API_KEY ist nicht gesetzt. Einmalig: setx GEMINI_API_KEY \"<Schlüssel>\", dann neues Terminal."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,7 +56,13 @@ def build_parser() -> argparse.ArgumentParser:
     re_.add_argument("--id", required=True, dest="asset_id")
     re_.add_argument("--replace", action="store_true", help="Ergebnis an den finalen Pfad schreiben (sonst candidates/<id>/redo.png)")
 
-    commands.add_parser("batch", help=f"Wunschliste eines Spiels abarbeiten (Meilenstein {NOT_YET['batch']})")
+    bat = commands.add_parser("batch", help="offene Wünsche aus assets_gen/requests.json eines Spiele-Repos erzeugen")
+    bat.add_argument("--game", required=True, help="Stil aus styles/<game>.json")
+    bat.add_argument("--repo", type=Path, required=True, help="Spiele-Repo mit assets_gen/requests.json")
+    bat.add_argument("--only", action="append", metavar="ID", help="nur diesen Wunsch (mehrfach erlaubt)")
+    bat.add_argument("--yes", action="store_true", help="Gemini-Bilder ohne Rückfrage erzeugen (Läufe ohne Mensch)")
+    bat.add_argument("--max-gemini", type=int, metavar="N", help="höchstens N Gemini-Bilder, der Rest bleibt offen")
+    bat.add_argument("--dry-run", action="store_true", help="nur zeigen, was erzeugt würde")
     return parser
 
 
@@ -76,118 +80,98 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_one(args: argparse.Namespace) -> int:
+    wish = {
+        "id": args.name, "prompt": args.prompt, "size": args.size, "variants": args.variants,
+        "seed": args.seed, "workflow": args.workflow, "backend": args.backend, "refs": args.ref or [],
+        "transparent": False if args.opaque else None,
+    }
     try:
         config = load_config()
         style = load_style(config.styles_dir, args.game)
-        check_id(args.name)
-        width, height = parse_size(args.size or style.default_size)
-        if not 1 <= args.variants <= 16:
-            raise ValueError("--variants muss zwischen 1 und 16 liegen")
         if args.repo is not None and not args.repo.is_dir():
             raise ValueError(f"--repo {args.repo} ist kein Ordner")
-        refs = [Path(r) for r in args.ref or []]
-        for ref in refs:
-            if not ref.is_file():
-                raise ValueError(f"Referenzbild {ref} fehlt")
-        if refs and args.backend != "gemini":
-            raise ValueError("--ref gibt es nur mit --backend gemini")
-        workflow_name = args.workflow or ("zimage_opaque" if args.opaque else style.default_workflow)
-        if args.backend == "gemini":
-            workflow_name = "remove_bg"
-        workflow_path = config.workflows_dir / f"{workflow_name}.json"
-        if not workflow_path.exists() and args.backend == "local":
-            raise ValueError(f"Workflow {workflow_path.name} fehlt in {config.workflows_dir}")
+        plan = build_plan(wish, style, config)
     except (ConfigError, StyleError, ValueError) as error:
         print(f"FEHLER  {error}")
         return EXIT_BAD_ARGS
-
-    workflow = None
-    if workflow_path.exists():
-        try:
-            workflow = load_workflow(workflow_path)
-            problems = workflow.problems()
-            if problems:
-                raise WorkflowError(f"{workflow_path.name}: " + " ".join(problems))
-        except WorkflowError as error:
-            print(f"FEHLER  {error}")
-            return EXIT_WORKFLOW
+    except PlanError as error:
+        print(f"FEHLER  {error}")
+        return error.exit_code
 
     client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
     folder = candidates_dir(args.name, args.game, args.repo.resolve() if args.repo else None)
-    if args.backend == "gemini":
-        return one_gemini(args, config, style, width, height, refs, workflow, client, folder)
-
-    gen_width, gen_height = generation_size(width, height)
-    job = Job(
-        id=args.name,
-        game=args.game,
-        prompt=args.prompt,
-        prompt_full=style.full_prompt(args.prompt),
-        negative=style.negative,
-        size=f"{width}x{height}",
-        gen_width=gen_width,
-        gen_height=gen_height,
-        workflow=workflow_name,
-        variants=args.variants,
-        seed=args.seed if args.seed is not None else random_seed(),
-        transparent="RemoveBackground" in workflow.class_types(),
-        padding_pct=style.padding_pct,
-    )
-    print(f"{job.id}: {job.variants} Varianten mit {workflow_name}, {gen_width}x{gen_height} -> Ziel {job.size}")
+    gemini = None
+    if plan.is_gemini:
+        # Gemini only because the call says so; never as a fallback.
+        if not GeminiClient.key_set():
+            print(NO_KEY)
+            return EXIT_NO_GEMINI_KEY
+        gemini = GeminiClient(config.gemini_endpoint, config.gemini_model, config.gemini_timeout_s)
+    print(describe(plan) + (f", Modell {config.gemini_model}" if plan.is_gemini else ""))
     try:
         client.system_stats()
-        result = generate_local(job, workflow, client, folder)
+    except ComfyUnreachable as error:
+        if not plan.is_gemini:
+            print(f"FEHLER  {error}")
+            return EXIT_COMFY_UNREACHABLE
+        client = None
+        if plan.job.transparent:
+            print("WARNUNG ComfyUI läuft nicht: Freistellen später nötig (needs_bg_removal).")
+    try:
+        result = execute(plan, folder, client, gemini)
     except ComfyUnreachable as error:
         print(f"FEHLER  {error}")
         return EXIT_COMFY_UNREACHABLE
-    except ComfyRunError as error:
-        print(f"FEHLER  {error}")
-        return EXIT_RUN_FAILED
-    return report_candidates(result, folder)
-
-
-def one_gemini(args, config, style, width, height, refs, remove_bg, client, folder) -> int:
-    """Gemini only because the call says so; never as a fallback."""
-    if not GeminiClient.key_set():
-        print("FEHLER  GEMINI_API_KEY ist nicht gesetzt. Einmalig: setx GEMINI_API_KEY \"<Schlüssel>\", dann neues Terminal.")
-        return EXIT_NO_GEMINI_KEY
-    transparent = not args.opaque
-    job = Job(
-        id=args.name,
-        game=args.game,
-        prompt=args.prompt,
-        prompt_full=gemini_prompt(style.full_prompt(args.prompt), transparent),
-        negative="",
-        size=f"{width}x{height}",
-        gen_width=width,
-        gen_height=height,
-        workflow="remove_bg" if transparent else "",
-        variants=args.variants,
-        seed=None,
-        transparent=transparent,
-        padding_pct=style.padding_pct,
-        backend="gemini",
-        refs=[str(r) for r in refs],
-    )
-    comfy = client
-    if transparent:
-        try:
-            client.system_stats()
-        except ComfyUnreachable:
-            comfy = None
-            print("WARNUNG ComfyUI läuft nicht: Freistellen später nötig (needs_bg_removal).")
-    print(f"{job.id}: {job.variants} Gemini-Bild(er), kostenpflichtig, Modell {config.gemini_model}"
-          + (f", {len(refs)} Referenzbild(er)" if refs else ""))
-    gemini = GeminiClient(config.gemini_endpoint, config.gemini_model, config.gemini_timeout_s)
-    try:
-        result = generate_gemini(job, gemini, refs, folder, comfy, remove_bg)
     except GeminiError as error:
         print(f"FEHLER  {error}")
         return EXIT_RUN_FAILED
     except ComfyRunError as error:
-        print(f"FEHLER  Freistellen: {error}")
+        print(f"FEHLER  {error}")
         return EXIT_RUN_FAILED
     return report_candidates(result, folder)
+
+
+def ask(question: str) -> bool:
+    """Interactive yes/no; without a console (cloud, CI) the answer is no."""
+    try:
+        return input(f"{question} [j/N] ").strip().lower() in ("j", "ja", "y", "yes")
+    except EOFError:
+        print("(keine Eingabe möglich: nein. Ohne Rückfrage mit --yes)")
+        return False
+
+
+def cmd_batch(args: argparse.Namespace) -> int:
+    try:
+        config = load_config()
+        style = load_style(config.styles_dir, args.game)
+        if not args.repo.is_dir():
+            raise ValueError(f"--repo {args.repo} ist kein Ordner")
+        if args.max_gemini is not None and args.max_gemini < 0:
+            raise ValueError("--max-gemini darf nicht negativ sein")
+        repo = args.repo.resolve()
+        requests_file.load(repo)
+    except (ConfigError, StyleError, ValueError, requests_file.RequestsError) as error:
+        print(f"FEHLER  {error}")
+        return EXIT_BAD_ARGS
+    comfy = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
+    gemini = GeminiClient(config.gemini_endpoint, config.gemini_model, config.gemini_timeout_s)
+    summary = run_batch(repo, style, config, comfy, gemini, confirm=ask, yes=args.yes,
+                        max_gemini=args.max_gemini, only=args.only, dry_run=args.dry_run)
+    if summary.aborted:
+        print(f"FEHLER  {summary.aborted}")
+        print("Abgebrochen, nichts auf Gemini umgestellt. ComfyUI starten und batch erneut ausführen.")
+        return summary.exit_code
+    print(f"\nErzeugt: {len(summary.generated)}, übersprungen: {len(summary.skipped)}, Fehler: {len(summary.failed)}"
+          + (f", Gemini-Bilder: {summary.gemini_images}" if summary.gemini_images else ""))
+    for asset_id, folder in summary.generated:
+        print(f"  OK      {asset_id}: {folder}")
+    for asset_id, reason in summary.skipped:
+        print(f"  SKIP    {asset_id}: {reason}")
+    for asset_id, reason in summary.failed:
+        print(f"  FEHLER  {asset_id}: {reason}")
+    if summary.generated:
+        print("Auswählen und übernehmen: gen_asset.py accept --repo <repo> --id <id> --variant <n>")
+    return summary.exit_code
 
 
 def report_candidates(result, folder: Path) -> int:
@@ -276,8 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_accept(args)
     if args.command == "redo":
         return cmd_redo(args)
-    print(f"'{args.command}' kommt mit Meilenstein {NOT_YET[args.command]}.")
-    return EXIT_BAD_ARGS
+    return cmd_batch(args)
 
 
 if __name__ == "__main__":
