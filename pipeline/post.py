@@ -3,14 +3,48 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ALPHA_FLOOR = 8  # alpha below this counts as fully transparent (against halos)
+BACKGROUND_MIN = 230  # all RGB channels at least this bright = the plain white background
+EDGE_GROW_PX = 3  # keep the soft background-removal alpha this far into the object edge
+
+
+def background_region(image: Image.Image) -> Image.Image:
+    """Mask (L, 255 = background) of near-white or already transparent pixels connected to the border.
+
+    Background removal models sometimes punch holes into objects (rings, coins). Only real
+    background can be white *and* reach the border, so everything else stays opaque.
+    """
+    rgb = image.convert("RGB")
+    channels = [band.point(lambda v: 255 if v >= BACKGROUND_MIN else 0) for band in rgb.split()]
+    white = ImageChops.multiply(ImageChops.multiply(channels[0], channels[1]), channels[2])  # 255 only if all are
+    if image.mode == "RGBA":  # already transparent pixels count as background too, whatever their colour
+        clear = image.getchannel("A").point(lambda a: 255 if a < ALPHA_FLOOR else 0)
+        white = ImageChops.lighter(white, clear)
+    width, height = white.size
+    border = [(x, 0) for x in range(width)] + [(x, height - 1) for x in range(width)]
+    border += [(0, y) for y in range(height)] + [(width - 1, y) for y in range(height)]
+    for point in border:
+        if white.getpixel(point) == 255:
+            ImageDraw.floodfill(white, point, 128)
+    region = white.point(lambda v: 255 if v == 128 else 0)
+    return region.filter(ImageFilter.MaxFilter(EDGE_GROW_PX * 2 + 1))
+
+
+def close_holes(image: Image.Image) -> Image.Image:
+    """Alpha stays as the model made it only inside the background region; elsewhere opaque."""
+    image = image.convert("RGBA")
+    alpha = image.getchannel("A")
+    region = background_region(image)
+    opaque = Image.new("L", image.size, 255)
+    image.putalpha(Image.composite(alpha, opaque, region))
+    return image
 
 
 def process_transparent(image: Image.Image, width: int, height: int, padding_pct: float) -> Image.Image:
-    """RGBA, clear faint alpha, crop to content, pad evenly, scale into the target and centre it."""
-    image = image.convert("RGBA")
+    """Close holes, clear faint alpha, crop to content, pad evenly, scale into the target and centre it."""
+    image = close_holes(image)
     alpha = image.getchannel("A").point(lambda a: 0 if a < ALPHA_FLOOR else a)
     image.putalpha(alpha)
     box = alpha.getbbox()

@@ -11,10 +11,11 @@ from pathlib import Path
 
 from pipeline import log
 from pipeline.adopt import EXIT_NOT_IN_LOG, AdoptError, accept, redo
-from pipeline.check import EXIT_COMFY_UNREACHABLE, EXIT_OK, EXIT_WORKFLOW, run_check
-from pipeline.comfy import ComfyClient, ComfyRunError, ComfyUnreachable, WorkflowError, load_workflow
+from pipeline.check import EXIT_COMFY_UNREACHABLE, EXIT_NO_GEMINI_KEY, EXIT_OK, EXIT_WORKFLOW, run_check
+from pipeline.comfy import ComfyClient, ComfyRunError, ComfyUnreachable, WorkflowError, load_workflow, remove_background
 from pipeline.config import ConfigError, load_config
-from pipeline.generate import Job, candidates_dir, check_id, generate_local, random_seed
+from pipeline.gemini import GeminiClient, GeminiError
+from pipeline.generate import Job, candidates_dir, check_id, gemini_prompt, generate_gemini, generate_local, random_seed
 from pipeline.styles import StyleError, generation_size, load_style, parse_size
 
 EXIT_BAD_ARGS = 2
@@ -40,7 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument("--variants", type=int, default=4, help="Anzahl Varianten (Standard 4)")
     one.add_argument("--seed", type=int, help="Start-Seed; ohne: zufällig")
     one.add_argument("--workflow", help="Workflow aus workflows/ (Standard: aus dem Stil)")
-    one.add_argument("--backend", choices=("local", "gemini"), default="local")
+    one.add_argument("--backend", choices=("local", "gemini"), default="local",
+                     help="gemini kostet pro Bild und wird nur genutzt, wenn hier angegeben")
+    one.add_argument("--ref", action="append", help="Referenzbild für Gemini (mehrfach erlaubt)")
+    one.add_argument("--opaque", action="store_true", help="nicht freistellen (Hintergründe)")
     one.add_argument("--repo", type=Path, help="Spiele-Repo: Kandidaten nach <repo>/assets_gen/candidates/<name>/")
 
     acc = commands.add_parser("accept", help="Variante nachbearbeiten, an den finalen Pfad kopieren, Log schreiben")
@@ -72,9 +76,6 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_one(args: argparse.Namespace) -> int:
-    if args.backend == "gemini":
-        print("Gemini kommt mit Meilenstein 4.")
-        return EXIT_BAD_ARGS
     try:
         config = load_config()
         style = load_style(config.styles_dir, args.game)
@@ -84,22 +85,37 @@ def cmd_one(args: argparse.Namespace) -> int:
             raise ValueError("--variants muss zwischen 1 und 16 liegen")
         if args.repo is not None and not args.repo.is_dir():
             raise ValueError(f"--repo {args.repo} ist kein Ordner")
-        workflow_name = args.workflow or style.default_workflow
+        refs = [Path(r) for r in args.ref or []]
+        for ref in refs:
+            if not ref.is_file():
+                raise ValueError(f"Referenzbild {ref} fehlt")
+        if refs and args.backend != "gemini":
+            raise ValueError("--ref gibt es nur mit --backend gemini")
+        workflow_name = args.workflow or ("zimage_opaque" if args.opaque else style.default_workflow)
+        if args.backend == "gemini":
+            workflow_name = "remove_bg"
         workflow_path = config.workflows_dir / f"{workflow_name}.json"
-        if not workflow_path.exists():
+        if not workflow_path.exists() and args.backend == "local":
             raise ValueError(f"Workflow {workflow_path.name} fehlt in {config.workflows_dir}")
     except (ConfigError, StyleError, ValueError) as error:
         print(f"FEHLER  {error}")
         return EXIT_BAD_ARGS
 
-    try:
-        workflow = load_workflow(workflow_path)
-        problems = workflow.problems()
-        if problems:
-            raise WorkflowError(f"{workflow_path.name}: " + " ".join(problems))
-    except WorkflowError as error:
-        print(f"FEHLER  {error}")
-        return EXIT_WORKFLOW
+    workflow = None
+    if workflow_path.exists():
+        try:
+            workflow = load_workflow(workflow_path)
+            problems = workflow.problems()
+            if problems:
+                raise WorkflowError(f"{workflow_path.name}: " + " ".join(problems))
+        except WorkflowError as error:
+            print(f"FEHLER  {error}")
+            return EXIT_WORKFLOW
+
+    client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
+    folder = candidates_dir(args.name, args.game, args.repo.resolve() if args.repo else None)
+    if args.backend == "gemini":
+        return one_gemini(args, config, style, width, height, refs, workflow, client, folder)
 
     gen_width, gen_height = generation_size(width, height)
     job = Job(
@@ -117,8 +133,6 @@ def cmd_one(args: argparse.Namespace) -> int:
         transparent="RemoveBackground" in workflow.class_types(),
         padding_pct=style.padding_pct,
     )
-    client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
-    folder = candidates_dir(job.id, job.game, args.repo.resolve() if args.repo else None)
     print(f"{job.id}: {job.variants} Varianten mit {workflow_name}, {gen_width}x{gen_height} -> Ziel {job.size}")
     try:
         client.system_stats()
@@ -129,12 +143,60 @@ def cmd_one(args: argparse.Namespace) -> int:
     except ComfyRunError as error:
         print(f"FEHLER  {error}")
         return EXIT_RUN_FAILED
+    return report_candidates(result, folder)
 
+
+def one_gemini(args, config, style, width, height, refs, remove_bg, client, folder) -> int:
+    """Gemini only because the call says so; never as a fallback."""
+    if not GeminiClient.key_set():
+        print("FEHLER  GEMINI_API_KEY ist nicht gesetzt. Einmalig: setx GEMINI_API_KEY \"<Schlüssel>\", dann neues Terminal.")
+        return EXIT_NO_GEMINI_KEY
+    transparent = not args.opaque
+    job = Job(
+        id=args.name,
+        game=args.game,
+        prompt=args.prompt,
+        prompt_full=gemini_prompt(style.full_prompt(args.prompt), transparent),
+        negative="",
+        size=f"{width}x{height}",
+        gen_width=width,
+        gen_height=height,
+        workflow="remove_bg" if transparent else "",
+        variants=args.variants,
+        seed=None,
+        transparent=transparent,
+        padding_pct=style.padding_pct,
+        backend="gemini",
+        refs=[str(r) for r in refs],
+    )
+    comfy = client
+    if transparent:
+        try:
+            client.system_stats()
+        except ComfyUnreachable:
+            comfy = None
+            print("WARNUNG ComfyUI läuft nicht: Freistellen später nötig (needs_bg_removal).")
+    print(f"{job.id}: {job.variants} Gemini-Bild(er), kostenpflichtig, Modell {config.gemini_model}"
+          + (f", {len(refs)} Referenzbild(er)" if refs else ""))
+    gemini = GeminiClient(config.gemini_endpoint, config.gemini_model, config.gemini_timeout_s)
+    try:
+        result = generate_gemini(job, gemini, refs, folder, comfy, remove_bg)
+    except GeminiError as error:
+        print(f"FEHLER  {error}")
+        return EXIT_RUN_FAILED
+    except ComfyRunError as error:
+        print(f"FEHLER  Freistellen: {error}")
+        return EXIT_RUN_FAILED
+    return report_candidates(result, folder)
+
+
+def report_candidates(result, folder: Path) -> int:
     if result.license_unchecked:
         print("WARNUNG Lizenz eines Modells nicht geprüft, Kandidaten sind als license_unchecked markiert.")
     print(f"Fertig. Modell {result.model}, Kandidaten in {folder}:")
     for candidate in result.candidates:
-        print(f"  {candidate.path}")
+        note = "  (noch freistellen)" if candidate.needs_bg_removal else ""
+        print(f"  {candidate.path}{note}")
     return EXIT_OK
 
 
@@ -142,17 +204,32 @@ def cmd_accept(args: argparse.Namespace) -> int:
     if not args.repo.is_dir():
         print(f"FEHLER  --repo {args.repo} ist kein Ordner")
         return EXIT_BAD_ARGS
+    def remove_bg(image: bytes, name: str) -> bytes:
+        """Only for Gemini candidates without alpha; needs ComfyUI."""
+        config = load_config()
+        client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
+        client.system_stats()
+        print("  Gemini-Bild wird jetzt in ComfyUI freigestellt ...")
+        return remove_background(client, load_workflow(config.workflows_dir / "remove_bg.json"), image, name)
+
     try:
-        result = accept(args.repo, args.asset_id, args.variant, args.out)
+        result = accept(args.repo, args.asset_id, args.variant, args.out, remove_bg=remove_bg)
     except AdoptError as error:
         print(f"FEHLER  {error}")
         return error.exit_code
+    except ComfyUnreachable as error:
+        print(f"FEHLER  Freistellen nicht möglich: {error}")
+        return EXIT_COMFY_UNREACHABLE
+    except (ComfyRunError, WorkflowError) as error:
+        print(f"FEHLER  Freistellen: {error}")
+        return EXIT_RUN_FAILED
     except ValueError as error:
         print(f"FEHLER  {error}")
         return EXIT_BAD_ARGS
     entry = result.entry
     print(f"{args.asset_id} v{args.variant} übernommen -> {result.target}")
-    print(f"  {entry['size']}, Seed {entry['seed']}, {entry['model']}, Lizenz {entry['license']}")
+    seed = f"Seed {entry['seed']}" if entry.get("seed") is not None else "ohne Seed"
+    print(f"  {entry['size']}, {seed}, {entry['model']}, Lizenz {entry['license']}")
     print(f"  Log: {result.log_file}")
     if entry["license"] == "license_unchecked":
         print("WARNUNG Lizenz nicht geprüft (license_unchecked).")

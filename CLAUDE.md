@@ -9,7 +9,7 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
 - Jeder Meilenstein unten ist ein eigener Pull Request. Nach jedem PR Bescheid geben;
   Marcus reviewt und merged selbst. Nicht direkt auf `main` pushen.
 - Dateien nicht nur wegen Zeilengrenzen aufteilen. Ein Modul pro Verantwortung reicht.
-- Abhängigkeiten minimal halten: `requests`, `Pillow`, `google-genai`. Kein Framework.
+- Abhängigkeiten minimal halten: `requests`, `Pillow` (Gemini wird direkt per HTTP angesprochen). Kein Framework.
 - Läuft unter Windows (PowerShell und Git Bash). Pfade immer mit `pathlib`, nie mit `/` zusammenkleben.
 
 ## Feste Regeln (nicht verhandelbar)
@@ -80,12 +80,14 @@ tests/                    pytest, ComfyUI und Gemini gemockt
 - Referenzbilder unterstützen (für Figuren-Konsistenz): `--ref <png>` mehrfach erlaubt.
 - Gemini liefert keinen sauberen Alpha-Kanal: Prompt um „auf einfarbig weißem Hintergrund“ ergänzen,
   danach durch `workflows/remove_bg.json` schicken, falls ComfyUI läuft. Läuft es nicht: Bild als
-  `needs_bg_removal` loggen und Kandidat trotzdem speichern.
+  `needs_bg_removal` loggen und Kandidat trotzdem speichern; `accept` stellt dann nachträglich frei.
+- Gemini kennt keine Seeds: `redo` lehnt Gemini-Assets ab (nicht reproduzierbar, jeder Versuch kostet).
 
 ## Nachbearbeitung (`pipeline/post.py`)
 
 Reihenfolge für Assets mit `transparent: true`:
-1. RGBA erzwingen.
+1. RGBA erzwingen. Löcher schließen: transparent bleibt nur, was fast weiß (oder schon transparent)
+   ist und mit dem Bildrand zusammenhängt. Freistell-Modelle stanzen sonst Löcher in Münzen und Ringe.
 2. Fast transparente Randpixel (Alpha < 8) auf 0 setzen, gegen Halos.
 3. Auf den sichtbaren Inhalt zuschneiden, dann mit `padding_pct` aus dem Stil gleichmäßig auffüllen.
 4. Auf Zielgröße skalieren (LANCZOS), Seitenverhältnis halten, zentrieren.

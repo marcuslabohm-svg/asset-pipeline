@@ -69,7 +69,9 @@ class Accepted:
     log_file: Path
 
 
-def accept(repo: Path, asset_id: str, variant: int, out: str | None = None) -> Accepted:
+def accept(repo: Path, asset_id: str, variant: int, out: str | None = None,
+           remove_bg: Callable[[bytes, str], bytes] | None = None) -> Accepted:
+    """remove_bg is only called for Gemini candidates that still have their white background."""
     folder = candidates_dir(asset_id, "", repo)
     meta_path = folder / "meta.json"
     if not meta_path.exists():
@@ -84,8 +86,15 @@ def accept(repo: Path, asset_id: str, variant: int, out: str | None = None) -> A
     if not out:
         raise AdoptError(f"Kein Zielpfad für {asset_id}: --out angeben (z. B. assets/ui/{asset_id}.png).", EXIT_BAD_ARGS)
     target = resolve_out(repo, out)
+    source = folder / candidate["path"]
+    if candidate.get("needs_bg_removal") and meta["transparent"]:
+        if remove_bg is None:
+            raise AdoptError(f"{source.name} ist noch nicht freigestellt und ComfyUI läuft nicht. Bitte ComfyUI starten.", 3)
+        source.write_bytes(remove_bg(source.read_bytes(), f"{asset_id}_v{variant}.png"))
+        candidate["needs_bg_removal"] = False
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     width, height = parse_size(meta["size"])
-    process_file(folder / candidate["path"], target, width, height, meta["transparent"], meta.get("padding_pct", 0.0))
+    process_file(source, target, width, height, meta["transparent"], meta.get("padding_pct", 0.0))
 
     entry = dict(meta)
     entry.update({
@@ -116,8 +125,12 @@ def redo(repo: Path, asset_id: str, workflows_dir: Path, client: ComfyClient, re
     entry = log.latest(repo, asset_id)
     if entry is None:
         raise AdoptError(f"{asset_id} steht nicht in {log.log_path(repo)}.", EXIT_NOT_IN_LOG)
+    if entry.get("backend") == "gemini":
+        raise AdoptError(
+            "Gemini-Bilder lassen sich nicht exakt reproduzieren (keine Seeds) und jeder Versuch kostet. "
+            "Bei Bedarf neu erzeugen mit: one --backend gemini, Prompt und Referenzen stehen im Log.", EXIT_BAD_ARGS)
     if entry.get("backend") != "local":
-        raise AdoptError(f"redo für Backend {entry.get('backend')} kommt mit Meilenstein 4.", EXIT_BAD_ARGS)
+        raise AdoptError(f"Unbekanntes Backend {entry.get('backend')} im Log.", EXIT_BAD_ARGS)
     workflow_path = workflows_dir / f"{entry['workflow']}.json"
     if not workflow_path.exists():
         raise AdoptError(f"Workflow {workflow_path.name} aus dem Log fehlt.", EXIT_BAD_ARGS)
