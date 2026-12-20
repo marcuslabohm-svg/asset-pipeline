@@ -9,6 +9,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from pipeline import log
+from pipeline.adopt import EXIT_NOT_IN_LOG, AdoptError, accept, redo
 from pipeline.check import EXIT_COMFY_UNREACHABLE, EXIT_OK, EXIT_WORKFLOW, run_check
 from pipeline.comfy import ComfyClient, ComfyRunError, ComfyUnreachable, WorkflowError, load_workflow
 from pipeline.config import ConfigError, load_config
@@ -20,8 +22,6 @@ EXIT_RUN_FAILED = 1
 
 NOT_YET = {
     "batch": 5,
-    "accept": 3,
-    "redo": 3,
 }
 
 
@@ -43,12 +43,18 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument("--backend", choices=("local", "gemini"), default="local")
     one.add_argument("--repo", type=Path, help="Spiele-Repo: Kandidaten nach <repo>/assets_gen/candidates/<name>/")
 
-    for name, help_text in (
-        ("batch", "Wunschliste eines Spiels abarbeiten"),
-        ("accept", "Variante übernehmen"),
-        ("redo", "Asset aus dem Log neu erzeugen"),
-    ):
-        commands.add_parser(name, help=f"{help_text} (Meilenstein {NOT_YET[name]})")
+    acc = commands.add_parser("accept", help="Variante nachbearbeiten, an den finalen Pfad kopieren, Log schreiben")
+    acc.add_argument("--repo", type=Path, required=True, help="Spiele-Repo mit assets_gen/candidates/<id>/")
+    acc.add_argument("--id", required=True, dest="asset_id")
+    acc.add_argument("--variant", type=int, required=True, help="Nummer der Variante (v<N>.png)")
+    acc.add_argument("--out", help="Zielpfad relativ zum Repo (Standard: out aus assets_gen/requests.json)")
+
+    re_ = commands.add_parser("redo", help="Asset aus dem Log exakt neu erzeugen")
+    re_.add_argument("--repo", type=Path, required=True)
+    re_.add_argument("--id", required=True, dest="asset_id")
+    re_.add_argument("--replace", action="store_true", help="Ergebnis an den finalen Pfad schreiben (sonst candidates/<id>/redo.png)")
+
+    commands.add_parser("batch", help=f"Wunschliste eines Spiels abarbeiten (Meilenstein {NOT_YET['batch']})")
     return parser
 
 
@@ -109,6 +115,7 @@ def cmd_one(args: argparse.Namespace) -> int:
         variants=args.variants,
         seed=args.seed if args.seed is not None else random_seed(),
         transparent="RemoveBackground" in workflow.class_types(),
+        padding_pct=style.padding_pct,
     )
     client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
     folder = candidates_dir(job.id, job.game, args.repo.resolve() if args.repo else None)
@@ -131,6 +138,53 @@ def cmd_one(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_accept(args: argparse.Namespace) -> int:
+    if not args.repo.is_dir():
+        print(f"FEHLER  --repo {args.repo} ist kein Ordner")
+        return EXIT_BAD_ARGS
+    try:
+        result = accept(args.repo, args.asset_id, args.variant, args.out)
+    except AdoptError as error:
+        print(f"FEHLER  {error}")
+        return error.exit_code
+    except ValueError as error:
+        print(f"FEHLER  {error}")
+        return EXIT_BAD_ARGS
+    entry = result.entry
+    print(f"{args.asset_id} v{args.variant} übernommen -> {result.target}")
+    print(f"  {entry['size']}, Seed {entry['seed']}, {entry['model']}, Lizenz {entry['license']}")
+    print(f"  Log: {result.log_file}")
+    if entry["license"] == "license_unchecked":
+        print("WARNUNG Lizenz nicht geprüft (license_unchecked).")
+    return EXIT_OK
+
+
+def cmd_redo(args: argparse.Namespace) -> int:
+    if not args.repo.is_dir():
+        print(f"FEHLER  --repo {args.repo} ist kein Ordner")
+        return EXIT_BAD_ARGS
+    try:
+        if log.latest(args.repo, args.asset_id) is None:  # before ComfyUI: a typo needs no running server
+            raise AdoptError(f"{args.asset_id} steht nicht in {log.log_path(args.repo)}.", EXIT_NOT_IN_LOG)
+        config = load_config()
+        client = ComfyClient(config.comfyui_url, config.comfyui_timeout_s)
+        client.system_stats()
+        result = redo(args.repo, args.asset_id, config.workflows_dir, client, replace=args.replace)
+    except AdoptError as error:
+        print(f"FEHLER  {error}")
+        return error.exit_code
+    except ComfyUnreachable as error:
+        print(f"FEHLER  {error}")
+        return EXIT_COMFY_UNREACHABLE
+    except (ComfyRunError, WorkflowError, ConfigError, ValueError) as error:
+        print(f"FEHLER  {error}")
+        return EXIT_RUN_FAILED
+    verdict = {True: "pixelgleich mit dem aktuellen Asset", False: "weicht vom aktuellen Asset ab",
+               None: "kein aktuelles Asset zum Vergleich"}[result.identical]
+    print(f"Neu erzeugt: {result.path} ({verdict})")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     # Windows-Konsolen nutzen sonst oft cp1252/cp850 und zerlegen Umlaute.
     for stream in (sys.stdout, sys.stderr):
@@ -141,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check(args)
     if args.command == "one":
         return cmd_one(args)
+    if args.command == "accept":
+        return cmd_accept(args)
+    if args.command == "redo":
+        return cmd_redo(args)
     print(f"'{args.command}' kommt mit Meilenstein {NOT_YET[args.command]}.")
     return EXIT_BAD_ARGS
 
