@@ -123,6 +123,20 @@ Läuft ComfyUI dabei nicht, bleibt das Bild mit weißem Hintergrund liegen und `
 `--opaque` schaltet das Freistellen ab (Hintergründe).
 Ist ComfyUI nicht erreichbar, bricht das Skript ab, statt auf Gemini auszuweichen.
 
+## Metadaten
+
+ComfyUI schreibt Prompt und Workflow in jede PNG. Ins Spiel kommt davon nichts: `accept` und
+`redo --replace` bauen jedes Bild zuletzt nur aus den Pixeldaten neu auf und prüfen danach, dass
+keine Metadaten übrig sind (sonst Abbruch). Die Rohbilder mit Prompt bleiben zum Nachvollziehen in
+`assets_gen/candidates/` (nicht im Git, Godot ignoriert den Ordner per `.gdignore`).
+
+Bilder prüfen oder bereinigen, die nicht über die Pipeline kamen (aus dem asset-pipeline-Ordner):
+
+```powershell
+.\.venv\Scripts\python -m pipeline.metadata C:\...\comic-kitchen          # nur prüfen, Exit 1 bei Treffern
+.\.venv\Scripts\python -m pipeline.metadata C:\...\comic-kitchen --fix    # an Ort und Stelle bereinigen
+```
+
 ## Kosten
 
 Lokal: nur Strom. Gemini: pro Bild laut aktueller Google-Preisliste.

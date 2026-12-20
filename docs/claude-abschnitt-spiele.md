@@ -41,6 +41,10 @@ Die vollständige Beschreibung steht dort in `README.md` und `CLAUDE.md`.
 
 ### Regeln
 
+- Keine Bilder mit Metadaten im Spiel. ComfyUI schreibt Prompt und Workflow in jede PNG; `accept`
+  entfernt das automatisch. Bilder, die anders ins Repo kommen, vorher prüfen:
+  `python -m pipeline.metadata <ordner> --fix` (im asset-pipeline-Ordner ausführen).
+- `assets_gen/candidates/` (Rohbilder mit Metadaten) nie committen; steht in `.gitignore`.
 - Kein Bild ohne Eintrag in `assets_gen/log.jsonl` in `assets/`. So bleibt jedes Bild reproduzierbar
   und die Modell-Lizenz ist nachweisbar.
 - Prompts beschreiben nur den Inhalt. Stil, Linien und Farben kommen aus

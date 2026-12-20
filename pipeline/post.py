@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from .metadata import strip_metadata
+
 ALPHA_FLOOR = 8  # alpha below this counts as fully transparent (against halos)
 BACKGROUND_MIN = 230  # all RGB channels at least this bright = the plain white background
 EDGE_GROW_PX = 3  # keep the soft background-removal alpha this far into the object edge
@@ -76,8 +78,10 @@ def process_opaque(image: Image.Image, width: int, height: int) -> Image.Image:
 
 
 def process_file(source: Path, target: Path, width: int, height: int, transparent: bool, padding_pct: float) -> Path:
+    """Post-process and export. strip_metadata is always the last step: the source may be a ComfyUI
+    PNG with prompt and workflow in its text chunks, the target never has any metadata."""
     with Image.open(source) as image:
         result = process_transparent(image, width, height, padding_pct) if transparent else process_opaque(image, width, height)
     target.parent.mkdir(parents=True, exist_ok=True)
-    result.save(target, format="PNG")  # no optimize: keeps saving fast and byte-stable
-    return target
+    result.save(target, format="PNG")
+    return strip_metadata(target)
