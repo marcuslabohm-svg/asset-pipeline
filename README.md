@@ -98,20 +98,54 @@ python gen_asset.py one --game comic-kitchen --name fruit_banana `
 # mit --repo im Spiele-Repo unter assets_gen/candidates/<name>/. Daneben liegt meta.json
 # mit Prompt, Seeds, Workflow, Modell und Lizenz.
 
-# Wunschliste eines Spiels abarbeiten
+# Wunschliste eines Spiels abarbeiten: alle Wünsche mit "status": "open" aus assets_gen/requests.json.
+# Erst ansehen, was passieren würde (erzeugt nichts, kostet nichts):
+python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen --dry-run
 python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen
+# --only <id> (mehrfach) nur bestimmte Wünsche, --max-gemini N höchstens N Gemini-Bilder,
+# --yes ohne Rückfrage (nur für Läufe ohne Mensch). Erfolgreiche Wünsche stehen danach auf
+# "generated", accept setzt "accepted". Fehlerhafte Wünsche bleiben "open" und stehen in der
+# Zusammenfassung; die anderen laufen weiter.
 
-# Variante übernehmen (kopiert an den finalen Pfad und schreibt das Log)
-python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana --variant 2
+# Variante übernehmen: freistellen/zuschneiden, auf Zielgröße skalieren, an den finalen Pfad
+# schreiben und eine Zeile in assets_gen/log.jsonl anhängen. --out entfällt, wenn der Wunsch
+# in assets_gen/requests.json steht.
+python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana --variant 2 `
+  --out game-client/assets/art/fruits/banana.png
 
-# Ein Asset exakt neu erzeugen (aus dem Log)
+# Ein Asset exakt neu erzeugen (aus dem Log). Ergebnis nach assets_gen/candidates/<id>/redo.png
+# mit Hinweis, ob es pixelgleich ist; --replace schreibt es an den finalen Pfad.
 python gen_asset.py redo --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana
 ```
 
+```powershell
+# Gemini (kostet pro Bild), mit Stil-Referenz; freigestellt wird in ComfyUI
+python gen_asset.py one --game comic-kitchen --name obst_birne --prompt "one single ripe green pear" `
+  --backend gemini --ref C:\...\strawberry.png --variants 2 --repo C:\Users\<du>\source\comic-kitchen
+```
+
 Gemini wird nie automatisch genutzt: nur mit `--backend gemini` oder `"backend": "gemini"` im Wunsch.
+Läuft ComfyUI dabei nicht, bleibt das Bild mit weißem Hintergrund liegen und `accept` stellt es später frei.
+`--opaque` schaltet das Freistellen ab (Hintergründe).
 Ist ComfyUI nicht erreichbar, bricht das Skript ab, statt auf Gemini auszuweichen.
+
+## Metadaten
+
+ComfyUI schreibt Prompt und Workflow in jede PNG. Ins Spiel kommt davon nichts: `accept` und
+`redo --replace` bauen jedes Bild zuletzt nur aus den Pixeldaten neu auf und prüfen danach, dass
+keine Metadaten übrig sind (sonst Abbruch). Die Rohbilder mit Prompt bleiben zum Nachvollziehen in
+`assets_gen/candidates/` (nicht im Git, Godot ignoriert den Ordner per `.gdignore`).
+
+Bilder prüfen oder bereinigen, die nicht über die Pipeline kamen (aus dem asset-pipeline-Ordner):
+
+```powershell
+.\.venv\Scripts\python -m pipeline.metadata C:\...\comic-kitchen          # nur prüfen, Exit 1 bei Treffern
+.\.venv\Scripts\python -m pipeline.metadata C:\...\comic-kitchen --fix    # an Ort und Stelle bereinigen
+```
 
 ## Kosten
 
 Lokal: nur Strom. Gemini: pro Bild laut aktueller Google-Preisliste.
 `gen_asset.py batch` zeigt vor dem Start, wie viele Gemini-Bilder anstehen, und fragt nach.
+Ohne Konsole (Cloud, CI) gilt die Antwort als Nein: Gemini-Wünsche bleiben offen, lokale laufen.
+`--max-gemini N` ist eine harte Grenze: ganze Wünsche in Listenreihenfolge, bis die nächste sie überschreiten würde.

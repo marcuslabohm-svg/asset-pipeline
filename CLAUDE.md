@@ -9,7 +9,7 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
 - Jeder Meilenstein unten ist ein eigener Pull Request. Nach jedem PR Bescheid geben;
   Marcus reviewt und merged selbst. Nicht direkt auf `main` pushen.
 - Dateien nicht nur wegen Zeilengrenzen aufteilen. Ein Modul pro Verantwortung reicht.
-- Abhängigkeiten minimal halten: `requests`, `Pillow`, `google-genai`. Kein Framework.
+- Abhängigkeiten minimal halten: `requests`, `Pillow` (Gemini wird direkt per HTTP angesprochen). Kein Framework.
 - Läuft unter Windows (PowerShell und Git Bash). Pfade immer mit `pathlib`, nie mit `/` zusammenkleben.
 
 ## Feste Regeln (nicht verhandelbar)
@@ -26,6 +26,13 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
    - Nicht erlaubt: Flux.1 Dev, RMBG-2.0 (nur nicht-kommerziell), LoRAs ohne geprüfte Lizenz.
 4. **Geheimnisse** nur aus Umgebungsvariablen (`GEMINI_API_KEY`). Nie in Dateien, Logs oder Commits.
 5. **Kandidaten nie ins Spiele-Repo committen**, nur übernommene Assets.
+6. **Keine Metadaten in den Spielen.** ComfyUI schreibt Prompt und Workflow als Text-Chunks in jede PNG.
+   `strip_metadata` (`pipeline/metadata.py`) ist immer der letzte Schritt vor dem Export: Bild nur aus den
+   Pixeldaten neu aufbauen (gleicher Modus, Alpha und Palette bleiben), ohne pnginfo/EXIF/XMP/ICC speichern,
+   danach die Datei neu lesen und abbrechen, wenn noch `prompt`, `workflow`, `parameters`, `exif`, `xmp`
+   oder irgendein anderer Nicht-Pixel-Chunk drin ist. Die Rohbilder mit Metadaten bleiben in
+   `assets_gen/candidates/` (nie im Git, mit `.gdignore`). Wer ein Bild an der Pipeline vorbei ins Spiel
+   bringt, prüft es vorher: `python -m pipeline.metadata <ordner> [--fix]`.
 
 ## Verzeichnisstruktur (Ziel)
 
@@ -37,6 +44,8 @@ pipeline/
   gemini.py               Gemini-Backend (Code aus dem Comic-Kitchen-Repo übernehmen)
   post.py                 Nachbearbeitung mit Pillow
   requests_file.py        liest/schreibt assets_gen/requests.json eines Spiele-Repos
+  batch.py                Wunsch -> Job (gemeinsam für one und batch), batch-Ablauf
+  metadata.py             strip_metadata, Prüfung auf Metadaten
   log.py                  assets_gen/log.jsonl
   licenses.py             ALLOWED_MODELS
 workflows/*.json          ComfyUI-Workflows im API-Format (exportiert Marcus)
@@ -80,18 +89,20 @@ tests/                    pytest, ComfyUI und Gemini gemockt
 - Referenzbilder unterstützen (für Figuren-Konsistenz): `--ref <png>` mehrfach erlaubt.
 - Gemini liefert keinen sauberen Alpha-Kanal: Prompt um „auf einfarbig weißem Hintergrund“ ergänzen,
   danach durch `workflows/remove_bg.json` schicken, falls ComfyUI läuft. Läuft es nicht: Bild als
-  `needs_bg_removal` loggen und Kandidat trotzdem speichern.
+  `needs_bg_removal` loggen und Kandidat trotzdem speichern; `accept` stellt dann nachträglich frei.
+- Gemini kennt keine Seeds: `redo` lehnt Gemini-Assets ab (nicht reproduzierbar, jeder Versuch kostet).
 
 ## Nachbearbeitung (`pipeline/post.py`)
 
 Reihenfolge für Assets mit `transparent: true`:
-1. RGBA erzwingen.
+1. RGBA erzwingen. Löcher schließen: transparent bleibt nur, was fast weiß (oder schon transparent)
+   ist und mit dem Bildrand zusammenhängt. Freistell-Modelle stanzen sonst Löcher in Münzen und Ringe.
 2. Fast transparente Randpixel (Alpha < 8) auf 0 setzen, gegen Halos.
 3. Auf den sichtbaren Inhalt zuschneiden, dann mit `padding_pct` aus dem Stil gleichmäßig auffüllen.
 4. Auf Zielgröße skalieren (LANCZOS), Seitenverhältnis halten, zentrieren.
-5. Als PNG speichern, ohne `optimize`.
+5. Als PNG speichern, dann `strip_metadata` (speichert mit `optimize=True` neu und prüft).
 
-Hintergründe (`transparent: false`): nur auf Zielgröße skalieren/zuschneiden (Mitte).
+Hintergründe (`transparent: false`): nur auf Zielgröße skalieren/zuschneiden (Mitte), danach ebenfalls `strip_metadata`.
 Generiert wird in der nativen Modellgröße (Z-Image/SDXL/Flux: 1024 px Kante), erst danach skaliert.
 
 ## Wunschliste im Spiele-Repo (`assets_gen/requests.json`)
@@ -117,8 +128,21 @@ nur auf dem PC. Format:
 ]
 ```
 
+- Pflicht: `id`, `prompt`. Alles andere hat Standardwerte: `size` und `workflow` aus dem Stil,
+  `variants` 4, `backend` local, `transparent` aus dem Workflow. `refs` sind relativ zum Spiele-Repo.
+  Optional `seed` (nur lokal) und `kind` (Asset-Art, z. B. `character`).
 - `status`: `open` -> `generated` (Kandidaten liegen bereit) -> `accepted` / `rejected`.
 - `backend`: `local` (Standard) oder `gemini`. Regeln, wann was, stehen im Stil des Spiels.
+  Steht `kind` in `gemini_for` des Stils, der Wunsch sagt aber `local`, gibt `batch` nur einen
+  Hinweis aus und bleibt lokal (kein stiller Wechsel).
+- Ein Wunsch verhält sich genau wie derselbe `one`-Aufruf (gemeinsame Prüfung in `pipeline/batch.py`).
+- `batch` prüft zuerst alle offenen Wünsche. Ungültige landen als Fehler in der Zusammenfassung,
+  die anderen laufen weiter. ComfyUI nicht erreichbar und lokale Wünsche offen: Abbruch mit Exit 3,
+  bevor irgendetwas erzeugt wird. Reine Gemini-Läufe brauchen ComfyUI nur zum Freistellen.
+- Gemini: Anzahl Bilder ausgeben, dann fragen (`--yes` überspringt; ohne Konsole = Nein).
+  `--max-gemini N` nimmt ganze Wünsche in Listenreihenfolge, der Rest bleibt `open`.
+- `requests.json` wird nach jedem Wunsch neu gelesen und atomar geschrieben, damit gleichzeitige
+  Änderungen an anderen Wünschen erhalten bleiben.
 - `batch` verarbeitet nur `open`, schreibt Kandidaten nach `assets_gen/candidates/<id>/v1.png …`
   und setzt `generated`.
 - `accept --id X --variant N` kopiert nach `out`, setzt `accepted`, schreibt das Log.
@@ -139,9 +163,19 @@ Im Spiele-Repo gehören dazu:
 ## Stile (`styles/<spiel>.json`)
 
 Felder: `prompt_prefix`, `prompt_suffix`, `negative`, `padding_pct`, `default_size`,
-`default_workflow`, `gemini_for` (Liste von Asset-Arten, die immer Gemini nutzen), `notes`.
-Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`. Stil-Dateien pflegt Marcus;
-Änderungen daran nur auf Wunsch.
+`default_workflow`, `gemini_for` (Liste von Asset-Arten, die immer Gemini nutzen), `notes`, optional:
+- `kinds`: Asset-Art -> Baustein, z. B. `flat` (2D von vorne/der Seite), `counter` (2,5D von schräg oben),
+  `icon`, `background`. Ausgewählt über `"kind"` im Wunsch oder `one --kind`.
+- `transparent_suffix`: Hintergrund-Baustein für freigestellte Assets (Standard: reines Weiß, kein Schatten).
+  Weiß statt Grün, weil BiRefNet freistellt und „Löcher schließen“ weißen Rand-Hintergrund erwartet.
+- `reference_suffix`: Satz für Gemini-Aufträge mit Referenzbild.
+
+Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`, danach je nach Fall der Art-Baustein,
+der Referenz-Satz (nur Gemini mit `refs`) und `transparent_suffix` (nur freigestellte Assets).
+Der Prompt beschreibt nur das Motiv, auf Englisch. Die Stile leiten sich aus den Prompt-Bausteinen in
+`docs/Asset_Auftraege.md` der Spiele ab; ändert sich dort der Stil-Baustein, den Stil hier nachziehen.
+Z-Image Turbo nutzt keinen Negativ-Prompt (`negative` wirkt nur bei Workflows mit `IN_NEGATIVE`).
+Stil-Dateien pflegt Marcus; Änderungen daran nur auf Wunsch.
 
 ## CLI-Verhalten
 
@@ -149,7 +183,7 @@ Der finale Prompt ist `prompt_prefix + prompt + prompt_suffix`. Stil-Dateien pfl
 |---|---|---|
 | `check` | alles bereit | 3 = ComfyUI nicht erreichbar, 4 = Workflow/Node-Titel fehlen, 5 = kein Gemini-Schlüssel (nur Warnung, wenn kein Gemini gebraucht) |
 | `one` | Kandidaten gespeichert, Pfade ausgegeben | 2 = falsche Argumente |
-| `batch` | Zusammenfassung: erzeugt / übersprungen / Fehler | bricht pro Asset nicht ab, sammelt Fehler |
+| `batch` | Zusammenfassung: erzeugt / übersprungen / Fehler | 1 = mindestens ein Wunsch fehlerhaft (sammelt, bricht nicht ab), 2 = Wunschliste fehlt/kaputt, 3 = ComfyUI nicht erreichbar |
 | `accept` | Datei kopiert, Log geschrieben | 6 = Variante existiert nicht |
 | `redo` | Bild neu erzeugt | 7 = Eintrag nicht im Log |
 
@@ -172,5 +206,6 @@ Marcus sie im Explorer öffnen kann.
 ## Prüfen vor jedem PR
 
 - `pytest` grün.
+- Neue oder geänderte Bilder im Spiele-Repo: `python -m pipeline.metadata <spiele-repo>` meldet 0 mit Metadaten.
 - `python gen_asset.py check` gegen das echte ComfyUI, wenn es läuft (sonst im PR vermerken).
 - Ab Meilenstein 2: ein echtes Testbild erzeugen und den Pfad im PR nennen.

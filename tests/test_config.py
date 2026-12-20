@@ -5,7 +5,8 @@ import pytest
 from pipeline.config import ConfigError, load_config
 
 
-def test_defaults_without_config_file(tmp_path):
+def test_defaults_without_config_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("COMFYUI_URL")
     config = load_config(tmp_path)
     assert config.source is None
     assert config.comfyui_url == "http://127.0.0.1:8188"
@@ -14,6 +15,7 @@ def test_defaults_without_config_file(tmp_path):
 
 
 def test_config_file_and_env_override(tmp_path, monkeypatch):
+    monkeypatch.delenv("COMFYUI_URL")
     (tmp_path / "config.json").write_text(
         json.dumps({"comfyui_url": "http://pc:9000/", "comfyui_timeout_s": 30}), encoding="utf-8"
     )

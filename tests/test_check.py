@@ -99,6 +99,8 @@ def test_cli_check_exit_code(monkeypatch, capsys):
     assert "Nicht bereit (Exit 3)" in capsys.readouterr().out
 
 
-def test_cli_later_commands(capsys):
-    assert gen_asset.main(["batch"]) == 2
-    assert "Meilenstein 5" in capsys.readouterr().out
+def test_cli_batch_needs_game_and_repo(capsys):
+    with pytest.raises(SystemExit) as exit_info:  # --game and --repo are required
+        gen_asset.main(["batch"])
+    assert exit_info.value.code == 2
+    assert "--game, --repo" in capsys.readouterr().err

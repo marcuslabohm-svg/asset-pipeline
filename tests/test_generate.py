@@ -203,8 +203,9 @@ def test_cli_one_into_game_repo(tmp_path, fake_comfy, capsys):
     assert code == 0, out
     folder = tmp_path / "assets_gen" / "candidates" / "fruit_banana"
     assert (folder / "v1.png").exists() and (folder / "v2.png").exists()
+    assert (tmp_path / "assets_gen" / "candidates" / ".gdignore").exists()  # Godot skips raw candidates
     assert str(folder / "v2.png") in out
-    assert fake_comfy.prompts[0]["69"]["inputs"]["text"].startswith("children's game asset")
+    assert fake_comfy.prompts[0]["69"]["inputs"]["text"].startswith("A children's picture book illustration")
 
 
 @pytest.mark.parametrize(
@@ -215,7 +216,7 @@ def test_cli_one_into_game_repo(tmp_path, fake_comfy, capsys):
         (["--size", "12"], "Größe '12' ungültig"),
         (["--variants", "0"], "zwischen 1 und 16"),
         (["--workflow", "nope"], "nope.json fehlt"),
-        (["--backend", "gemini"], "Meilenstein 4"),
+        (["--ref", "nope.png"], "Referenzbild nope.png fehlt"),
     ],
 )
 def test_cli_one_bad_args(extra, message, capsys):

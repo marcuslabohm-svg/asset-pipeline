@@ -1,4 +1,4 @@
-"""Local generation through ComfyUI: one asset, several variants, saved as candidates."""
+"""Generation of one asset in several variants, saved as candidates: locally (ComfyUI) or via Gemini."""
 from __future__ import annotations
 
 import datetime
@@ -10,8 +10,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .comfy import TITLE_OUT, ComfyClient, Workflow, apply_inputs
+from .comfy import TITLE_OUT, ComfyClient, ComfyUnreachable, Workflow, apply_inputs, remove_background
 from .config import REPO_ROOT
+from .gemini import GeminiClient, aspect_ratio
 from .licenses import classify
 
 # Loader nodes whose model file is "the" model of a workflow (for the log).
@@ -32,15 +33,19 @@ class Job:
     gen_height: int
     workflow: str
     variants: int
-    seed: int            # start seed, variants use seed, seed+1, ...
+    seed: int | None     # start seed, variants use seed, seed+1, ... (None for Gemini: no seeds)
     transparent: bool
+    padding_pct: float = 0.0  # from the style, used when the candidate is accepted
+    backend: str = "local"    # "local" | "gemini"
+    refs: list[str] = field(default_factory=list)  # reference images (Gemini), as given
 
 
 @dataclass
 class Candidate:
     variant: int
-    seed: int
+    seed: int | None
     path: str
+    needs_bg_removal: bool = False
 
 
 @dataclass
@@ -78,6 +83,16 @@ def candidates_dir(asset_id: str, game: str, repo: Path | None) -> Path:
     return REPO_ROOT / "output" / game / asset_id
 
 
+def prepare_folder(folder: Path) -> None:
+    """Create the candidates folder; in a game repo also candidates/.gdignore so Godot skips the
+    raw images (they still carry ComfyUI metadata and never belong in the game)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.parent.name == "candidates" and folder.parent.parent.name == "assets_gen":
+        (folder.parent / ".gdignore").touch()
+    for old in folder.glob("v*.png"):  # never mix candidates of two runs
+        old.unlink()
+
+
 def pipeline_commit() -> str:
     try:
         return subprocess.run(
@@ -91,9 +106,7 @@ def generate_local(job: Job, workflow: Workflow, client: ComfyClient, folder: Pa
                    progress: Callable[[str], None] = print) -> Result:
     model, licenses, unchecked = model_info(workflow)
     result = Result(job=job, model=model, license=licenses, license_unchecked=unchecked, folder=folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob("v*.png"):  # never mix candidates of two runs
-        old.unlink()
+    prepare_folder(folder)
     output_node = workflow.titles[TITLE_OUT][0]
     for index in range(job.variants):
         seed = job.seed + index
@@ -110,12 +123,43 @@ def generate_local(job: Job, workflow: Workflow, client: ComfyClient, folder: Pa
     return result
 
 
+GEMINI_LICENSE = "Gemini-API (Google-Nutzungsbedingungen)"
+
+
+def generate_gemini(job: Job, gemini: GeminiClient, ref_paths: list[Path], folder: Path,
+                    comfy: ComfyClient | None, remove_bg: Workflow | None,
+                    progress: Callable[[str], None] = print) -> Result:
+    """Gemini variants. Transparent assets go through remove_bg in ComfyUI if it runs; otherwise
+    the white-background image is kept and marked needs_bg_removal."""
+    result = Result(job=job, model=gemini.model, license=GEMINI_LICENSE, license_unchecked=False, folder=folder)
+    prepare_folder(folder)
+    width, height = (int(x) for x in job.size.split("x"))
+    ratio = aspect_ratio(width, height)
+    for index in range(job.variants):
+        progress(f"  Gemini-Bild {index + 1}/{job.variants} ({ratio}) ...")
+        image = gemini.generate(job.prompt_full, ref_paths, ratio)
+        path = folder / f"v{index + 1}.png"
+        needs_bg_removal = False
+        if job.transparent:
+            (folder / f"v{index + 1}_raw.png").write_bytes(image)
+            try:
+                if comfy is None or remove_bg is None:
+                    raise ComfyUnreachable("kein ComfyUI")
+                image = remove_background(comfy, remove_bg, image, f"{job.id}_v{index + 1}.png")
+            except ComfyUnreachable:
+                needs_bg_removal = True
+                progress("  ComfyUI läuft nicht: Bild bleibt mit weißem Hintergrund (needs_bg_removal).")
+        path.write_bytes(image)
+        result.candidates.append(Candidate(variant=index + 1, seed=None, path=str(path), needs_bg_removal=needs_bg_removal))
+    write_meta(result)
+    return result
+
+
 def write_meta(result: Result) -> Path:
     """meta.json next to the candidates: everything `accept` needs for the log line."""
     assert result.folder is not None
     meta = {
         **asdict(result.job),
-        "backend": "local",
         "model": result.model,
         "license": "license_unchecked" if result.license_unchecked else result.license,
         "candidates": [asdict(c) | {"path": Path(c.path).name} for c in result.candidates],

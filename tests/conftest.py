@@ -13,7 +13,8 @@ from pipeline.comfy import ComfyUnreachable  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    monkeypatch.delenv("COMFYUI_URL", raising=False)
+    """Tests never reach the real ComfyUI or Gemini: nothing listens on port 9, and no key."""
+    monkeypatch.setenv("COMFYUI_URL", "http://127.0.0.1:9")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
 
