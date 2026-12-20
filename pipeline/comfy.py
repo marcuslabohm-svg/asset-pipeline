@@ -207,6 +207,17 @@ class ComfyClient:
             raise ComfyRunError(f"Bild {image['filename']} nicht abrufbar: HTTP {response.status_code}")
         return response.content
 
+    def upload_image(self, data: bytes, name: str) -> str:
+        """POST /upload/image into ComfyUI's input folder; returns the stored file name."""
+        try:
+            response = self.session.post(f"{self.base_url}/upload/image", files={"image": (name, data, "image/png")},
+                                         data={"type": "input", "overwrite": "true"}, timeout=60)
+        except requests.RequestException as error:
+            raise ComfyUnreachable(f"ComfyUI unter {self.base_url} antwortet nicht ({error.__class__.__name__}).") from None
+        if response.status_code != 200:
+            raise ComfyRunError(f"Bild-Upload abgelehnt: HTTP {response.status_code}")
+        return response.json()["name"]
+
     def run(self, prompt: dict[str, Any], output_node: str) -> list[bytes]:
         """Queue a workflow, wait for it and return the PNG bytes of the output node."""
         entry = self.wait_for(self.queue_prompt(prompt))
@@ -260,3 +271,11 @@ def apply_inputs(workflow: Workflow, prompt: str, seed: int, width: int, height:
         if "filename_prefix" in out:
             out["filename_prefix"] = filename_prefix
     return nodes
+
+
+def remove_background(client: ComfyClient, workflow: Workflow, image: bytes, name: str) -> bytes:
+    """Run an image-only workflow (remove_bg) on PNG bytes; returns the PNG with alpha."""
+    stored = client.upload_image(image, name)
+    nodes = copy.deepcopy(workflow.nodes)
+    nodes[workflow.titles[TITLE_IMAGE][0]]["inputs"]["image"] = stored
+    return client.run(nodes, workflow.titles[TITLE_OUT][0])[0]

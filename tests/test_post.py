@@ -49,3 +49,32 @@ def test_process_file_writes_png(tmp_path):
     target = process_file(source, tmp_path / "deep" / "asset.png", 64, 32, transparent=True, padding_pct=6)
     with Image.open(target) as image:
         assert image.size == (64, 32) and image.format == "PNG"
+
+
+def ring_on_white(hole_alpha=0):
+    """A coin-like ring on white: BiRefNet-style alpha punched a hole into the golden middle."""
+    image = Image.new("RGBA", (200, 200), (255, 255, 255, 0))
+    for x in range(200):
+        for y in range(200):
+            d = ((x - 100) ** 2 + (y - 100) ** 2) ** 0.5
+            if d < 80:
+                image.putpixel((x, y), (220, 170, 40, 255 if d > 40 else hole_alpha))
+    return image
+
+
+def test_close_holes_fills_enclosed_hole_but_keeps_background():
+    from pipeline.post import close_holes
+
+    fixed = close_holes(ring_on_white())
+    assert fixed.getpixel((100, 100))[3] == 255  # golden middle is opaque again
+    assert fixed.getpixel((5, 5))[3] == 0  # white background stays transparent
+
+
+def test_close_holes_keeps_white_hole_that_reaches_the_border():
+    from pipeline.post import close_holes
+
+    image = ring_on_white()
+    for x in range(100, 200):  # a white channel from the middle to the border: real background
+        for y in range(97, 104):
+            image.putpixel((x, y), (255, 255, 255, 0))
+    assert close_holes(image).getpixel((150, 100))[3] == 0

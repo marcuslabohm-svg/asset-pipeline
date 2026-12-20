@@ -10,6 +10,8 @@ LOG_FIELDS = (
     "license", "created", "pipeline_commit",
     # needed by redo to rebuild the exact image:
     "gen_width", "gen_height", "transparent", "padding_pct",
+    # Gemini: reference images used
+    "refs",
 )
 
 

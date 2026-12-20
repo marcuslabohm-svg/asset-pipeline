@@ -215,7 +215,7 @@ def test_cli_one_into_game_repo(tmp_path, fake_comfy, capsys):
         (["--size", "12"], "Größe '12' ungültig"),
         (["--variants", "0"], "zwischen 1 und 16"),
         (["--workflow", "nope"], "nope.json fehlt"),
-        (["--backend", "gemini"], "Meilenstein 4"),
+        (["--ref", "nope.png"], "Referenzbild nope.png fehlt"),
     ],
 )
 def test_cli_one_bad_args(extra, message, capsys):

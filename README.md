@@ -112,7 +112,15 @@ python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_
 python gen_asset.py redo --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana
 ```
 
+```powershell
+# Gemini (kostet pro Bild), mit Stil-Referenz; freigestellt wird in ComfyUI
+python gen_asset.py one --game comic-kitchen --name obst_birne --prompt "one single ripe green pear" `
+  --backend gemini --ref C:\...\strawberry.png --variants 2 --repo C:\Users\<du>\source\comic-kitchen
+```
+
 Gemini wird nie automatisch genutzt: nur mit `--backend gemini` oder `"backend": "gemini"` im Wunsch.
+Läuft ComfyUI dabei nicht, bleibt das Bild mit weißem Hintergrund liegen und `accept` stellt es später frei.
+`--opaque` schaltet das Freistellen ab (Hintergründe).
 Ist ComfyUI nicht erreichbar, bricht das Skript ab, statt auf Gemini auszuweichen.
 
 ## Kosten

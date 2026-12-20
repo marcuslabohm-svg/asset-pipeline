@@ -11,7 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     "comfyui_url": "http://127.0.0.1:8188",
     "comfyui_timeout_s": 600,
-    "gemini_model": "",
+    "gemini_model": "gemini-nano-banana-2.1",
+    "gemini_endpoint": "https://generativelanguage.googleapis.com/v1beta/interactions",
+    "gemini_timeout_s": 300,
     "default_workflow": "zimage_transparent",
 }
 
@@ -25,6 +27,8 @@ class Config:
     comfyui_url: str
     comfyui_timeout_s: int
     gemini_model: str
+    gemini_endpoint: str
+    gemini_timeout_s: int
     default_workflow: str
     repo_root: Path
     source: Path | None  # config.json that was read, None = defaults only
@@ -74,6 +78,8 @@ def load_config(repo_root: Path = REPO_ROOT) -> Config:
         comfyui_url=str(values["comfyui_url"]).rstrip("/"),
         comfyui_timeout_s=timeout,
         gemini_model=str(values["gemini_model"]),
+        gemini_endpoint=str(values["gemini_endpoint"]),
+        gemini_timeout_s=int(values["gemini_timeout_s"]),
         default_workflow=str(values["default_workflow"]),
         repo_root=repo_root,
         source=source,

@@ -1,6 +1,8 @@
 {
   "comfyui_url": "http://127.0.0.1:8188",
   "comfyui_timeout_s": 600,
-  "gemini_model": "<Modell-ID wie im bestehenden Gemini-Code>",
+  "gemini_model": "gemini-nano-banana-2.1",
+  "gemini_endpoint": "https://generativelanguage.googleapis.com/v1beta/interactions",
+  "gemini_timeout_s": 300,
   "default_workflow": "zimage_transparent"
 }
