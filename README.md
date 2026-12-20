@@ -29,8 +29,8 @@ Voraussetzungen, alle kostenlos:
 |---|---|
 | AMD Adrenalin-Treiber (aktuell) | ROCm für die RX 9070 |
 | ComfyUI Desktop, AMD/ROCm-Variante | lokale Bild-Engine mit HTTP-API |
-| ComfyUI-RMBG (über den ComfyUI-Manager) | Freistellen mit **BiRefNet** |
-| Python 3.12 | für `gen_asset.py` |
+| BiRefNet-Modell in ComfyUI | Freistellen mit den eingebauten Nodes *Load Background Removal Model* und *Remove Background*, keine Erweiterung nötig |
+| Python 3.12 (`winget install Python.Python.3.12`) | für `gen_asset.py` |
 | Git für Windows | Repo, Bash für Claude Code |
 
 Modelle (nur Lizenzen mit erlaubter kommerzieller Nutzung, siehe `CLAUDE.md`):
@@ -39,7 +39,7 @@ Z-Image Turbo, SDXL Base 1.0 (plus geprüfte LoRAs), Flux.1 Schnell, BiRefNet.
 Schritte:
 
 1. Repo klonen, z. B. nach `C:\Users\<du>\source\asset-pipeline`.
-2. Python-Umgebung anlegen:
+2. Python-Umgebung anlegen (ohne `py`-Launcher: `& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -m venv .venv`):
    ```powershell
    py -3.12 -m venv .venv
    .\.venv\Scripts\pip install -r requirements.txt
@@ -54,22 +54,35 @@ Schritte:
    ```powershell
    .\.venv\Scripts\python gen_asset.py check
    ```
-   `check` meldet: ComfyUI erreichbar, Workflows vorhanden, Node-Titel korrekt, Gemini-Schlüssel gesetzt.
+   `check` meldet: ComfyUI erreichbar (mit GPU), Workflows im API-Format, Node-Titel korrekt,
+   Node-Typen und Modelldateien in ComfyUI vorhanden, Modell-Lizenzen erlaubt, Gemini-Schlüssel gesetzt.
+   Exit-Codes: 0 bereit, 3 ComfyUI nicht erreichbar, 4 Workflow-Problem, 5 kein Gemini-Schlüssel
+   (nur mit `check --gemini`, sonst Warnung).
+
+### AMD RX 9070: Absturz 0xC0000005
+
+Stürzt ComfyUI beim Generieren mit „memory access violation (0xC0000005)“ ab, liegt das an
+`libhipblaslt.dll` in ROCm 7.x. Abhilfe (einmalig, danach ComfyUI komplett neu starten):
+
+```powershell
+setx ROCBLAS_USE_HIPBLASLT 0
+setx TORCH_BLAS_PREFER_HIPBLASLT 0
+```
 
 ## Workflows aus ComfyUI exportieren
 
-1. In ComfyUI den Workflow bauen (z. B. Prompt -> Z-Image -> BiRefNet -> Save Image).
+1. In ComfyUI den Workflow bauen (z. B. Prompt -> Z-Image -> Remove Background -> Save Image).
 2. Die Nodes, die das Skript befüllt, **umbenennen** (Rechtsklick -> Title):
    `IN_PROMPT`, `IN_NEGATIVE` (falls vorhanden), `IN_SEED`, `IN_SIZE`, `OUT_IMAGE`.
    Für Workflows mit Referenzbild zusätzlich `IN_IMAGE`.
 3. Menü -> Workflow -> **Export (API)** und als `workflows/<name>.json` speichern.
 
-Mitgelieferte Workflow-Namen (die Dateien exportierst du selbst):
+Workflow-Namen (`zimage_transparent` und `zimage_opaque` liegen schon bei, die übrigen exportierst du bei Bedarf):
 
 | Datei | Inhalt |
 |---|---|
 | `zimage_transparent.json` | Z-Image Turbo + BiRefNet, PNG mit Alpha. Standard für Icons, Items, Knöpfe |
-| `zimage_opaque.json` | Z-Image Turbo ohne Freistellen. Hintergründe |
+| `zimage_opaque.json` | Z-Image Turbo ohne Freistellen. Hintergründe (abgeleitet aus `zimage_transparent.json`) |
 | `sdxl_icon.json` | SDXL + Stil-LoRA + BiRefNet. Schnelle Massenware |
 | `flux_schnell.json` | Flux.1 Schnell + BiRefNet. Wenn der Prompt genau eingehalten werden muss |
 | `remove_bg.json` | Nur BiRefNet. Stellt fertige Bilder frei, auch Gemini-Ergebnisse |
