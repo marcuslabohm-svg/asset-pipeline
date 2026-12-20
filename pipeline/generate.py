@@ -34,6 +34,7 @@ class Job:
     variants: int
     seed: int            # start seed, variants use seed, seed+1, ...
     transparent: bool
+    padding_pct: float = 0.0  # from the style, used when the candidate is accepted
 
 
 @dataclass

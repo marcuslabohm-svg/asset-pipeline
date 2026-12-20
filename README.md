@@ -101,10 +101,14 @@ python gen_asset.py one --game comic-kitchen --name fruit_banana `
 # Wunschliste eines Spiels abarbeiten
 python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen
 
-# Variante übernehmen (kopiert an den finalen Pfad und schreibt das Log)
-python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana --variant 2
+# Variante übernehmen: freistellen/zuschneiden, auf Zielgröße skalieren, an den finalen Pfad
+# schreiben und eine Zeile in assets_gen/log.jsonl anhängen. --out entfällt, wenn der Wunsch
+# in assets_gen/requests.json steht.
+python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana --variant 2 `
+  --out game-client/assets/art/fruits/banana.png
 
-# Ein Asset exakt neu erzeugen (aus dem Log)
+# Ein Asset exakt neu erzeugen (aus dem Log). Ergebnis nach assets_gen/candidates/<id>/redo.png
+# mit Hinweis, ob es pixelgleich ist; --replace schreibt es an den finalen Pfad.
 python gen_asset.py redo --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana
 ```
 
