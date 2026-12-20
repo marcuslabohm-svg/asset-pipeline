@@ -1,0 +1,127 @@
+"""Local generation through ComfyUI: one asset, several variants, saved as candidates."""
+from __future__ import annotations
+
+import datetime
+import json
+import random
+import re
+import subprocess
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .comfy import TITLE_OUT, ComfyClient, Workflow, apply_inputs
+from .config import REPO_ROOT
+from .licenses import classify
+
+# Loader nodes whose model file is "the" model of a workflow (for the log).
+MAIN_MODEL_LOADERS = ("UNETLoader", "CheckpointLoaderSimple", "UnetLoaderGGUF", "DiffusionModelLoader")
+
+ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_\-]*$")
+
+
+@dataclass
+class Job:
+    id: str
+    game: str
+    prompt: str          # as given, content only
+    prompt_full: str     # style prefix + prompt + suffix
+    negative: str
+    size: str            # target size, e.g. "512x512"
+    gen_width: int
+    gen_height: int
+    workflow: str
+    variants: int
+    seed: int            # start seed, variants use seed, seed+1, ...
+    transparent: bool
+
+
+@dataclass
+class Candidate:
+    variant: int
+    seed: int
+    path: str
+
+
+@dataclass
+class Result:
+    job: Job
+    model: str
+    license: str
+    license_unchecked: bool
+    candidates: list[Candidate] = field(default_factory=list)
+    folder: Path | None = None
+
+
+def check_id(asset_id: str) -> None:
+    if not ID_PATTERN.match(asset_id):
+        raise ValueError(f"Name '{asset_id}' ungültig: nur Kleinbuchstaben, Ziffern, _ und -")
+
+
+def random_seed() -> int:
+    return random.randrange(1, 2**48)
+
+
+def model_info(workflow: Workflow) -> tuple[str, str, bool]:
+    """(main model, licenses of all model files, any file unchecked?)"""
+    files = workflow.model_files()
+    verdicts = [classify(filename) for _, _, filename in files]
+    main = next((classify(f).model or f for cls, _, f in files if cls in MAIN_MODEL_LOADERS), "")
+    licenses = sorted({v.license for v in verdicts if v.license})
+    unchecked = any(v.status != "allowed" for v in verdicts)
+    return main or "unbekannt", ", ".join(licenses), unchecked
+
+
+def candidates_dir(asset_id: str, game: str, repo: Path | None) -> Path:
+    if repo is not None:
+        return repo / "assets_gen" / "candidates" / asset_id
+    return REPO_ROOT / "output" / game / asset_id
+
+
+def pipeline_commit() -> str:
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, timeout=10, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def generate_local(job: Job, workflow: Workflow, client: ComfyClient, folder: Path,
+                   progress: Callable[[str], None] = print) -> Result:
+    model, licenses, unchecked = model_info(workflow)
+    result = Result(job=job, model=model, license=licenses, license_unchecked=unchecked, folder=folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("v*.png"):  # never mix candidates of two runs
+        old.unlink()
+    output_node = workflow.titles[TITLE_OUT][0]
+    for index in range(job.variants):
+        seed = job.seed + index
+        progress(f"  Variante {index + 1}/{job.variants} (Seed {seed}) ...")
+        prompt = apply_inputs(
+            workflow, job.prompt_full, seed, job.gen_width, job.gen_height,
+            negative=job.negative, filename_prefix=f"asset-pipeline/{job.game}/{job.id}",
+        )
+        image = client.run(prompt, output_node)[0]
+        path = folder / f"v{index + 1}.png"
+        path.write_bytes(image)
+        result.candidates.append(Candidate(variant=index + 1, seed=seed, path=str(path)))
+    write_meta(result)
+    return result
+
+
+def write_meta(result: Result) -> Path:
+    """meta.json next to the candidates: everything `accept` needs for the log line."""
+    assert result.folder is not None
+    meta = {
+        **asdict(result.job),
+        "backend": "local",
+        "model": result.model,
+        "license": "license_unchecked" if result.license_unchecked else result.license,
+        "candidates": [asdict(c) | {"path": Path(c.path).name} for c in result.candidates],
+        "created": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "pipeline_commit": pipeline_commit(),
+    }
+    path = result.folder / "meta.json"
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path

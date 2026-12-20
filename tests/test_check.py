@@ -100,5 +100,5 @@ def test_cli_check_exit_code(monkeypatch, capsys):
 
 
 def test_cli_later_commands(capsys):
-    assert gen_asset.main(["one"]) == 2
-    assert "Meilenstein 2" in capsys.readouterr().out
+    assert gen_asset.main(["batch"]) == 2
+    assert "Meilenstein 5" in capsys.readouterr().out

@@ -94,6 +94,10 @@ Workflow-Namen (`zimage_transparent` und `zimage_opaque` liegen schon bei, die Ã
 python gen_asset.py one --game comic-kitchen --name fruit_banana `
   --prompt "eine einzelne Banane" --size 512x512 --variants 4 --backend local
 
+# Ohne --repo landen die Kandidaten in output/<spiel>/<name>/ (nicht im Git),
+# mit --repo im Spiele-Repo unter assets_gen/candidates/<name>/. Daneben liegt meta.json
+# mit Prompt, Seeds, Workflow, Modell und Lizenz.
+
 # Wunschliste eines Spiels abarbeiten
 python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen
 
