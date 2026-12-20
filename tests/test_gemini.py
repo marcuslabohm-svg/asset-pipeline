@@ -182,7 +182,7 @@ def test_cli_ref_only_with_gemini(tmp_path, capsys):
     ref = tmp_path / "r.png"
     ref.write_bytes(b"x")
     assert gen_asset.main(["one", "--game", "comic-kitchen", "--name", "x", "--prompt", "p", "--ref", str(ref)]) == 2
-    assert "nur mit --backend gemini" in capsys.readouterr().out
+    assert "nur mit Backend gemini" in capsys.readouterr().out
 
 
 def test_cli_local_never_calls_gemini(monkeypatch, key):

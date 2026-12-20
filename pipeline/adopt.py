@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from PIL import Image, ImageChops
 
-from . import log
+from . import log, requests_file
 from .comfy import ComfyClient, apply_inputs, load_workflow, TITLE_OUT
 from .generate import candidates_dir
 from .post import process_file
@@ -38,28 +38,12 @@ def resolve_out(repo: Path, out: str) -> Path:
 
 def out_from_requests(repo: Path, asset_id: str) -> str | None:
     """`out` of the wish in assets_gen/requests.json, if there is one."""
-    path = repo / "assets_gen" / "requests.json"
-    if not path.exists():
-        return None
-    for wish in json.loads(path.read_text(encoding="utf-8")):
-        if wish.get("id") == asset_id:
-            return wish.get("out")
-    return None
+    wish = requests_file.find(repo, asset_id)
+    return wish.get("out") if wish else None
 
 
 def mark_accepted(repo: Path, asset_id: str) -> bool:
-    path = repo / "assets_gen" / "requests.json"
-    if not path.exists():
-        return False
-    wishes = json.loads(path.read_text(encoding="utf-8"))
-    changed = False
-    for wish in wishes:
-        if wish.get("id") == asset_id:
-            wish["status"] = "accepted"
-            changed = True
-    if changed:
-        path.write_text(json.dumps(wishes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return changed
+    return requests_file.set_status(repo, asset_id, "accepted")
 
 
 @dataclass

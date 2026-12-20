@@ -98,8 +98,14 @@ python gen_asset.py one --game comic-kitchen --name fruit_banana `
 # mit --repo im Spiele-Repo unter assets_gen/candidates/<name>/. Daneben liegt meta.json
 # mit Prompt, Seeds, Workflow, Modell und Lizenz.
 
-# Wunschliste eines Spiels abarbeiten
+# Wunschliste eines Spiels abarbeiten: alle Wünsche mit "status": "open" aus assets_gen/requests.json.
+# Erst ansehen, was passieren würde (erzeugt nichts, kostet nichts):
+python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen --dry-run
 python gen_asset.py batch --game comic-kitchen --repo C:\Users\<du>\source\comic-kitchen
+# --only <id> (mehrfach) nur bestimmte Wünsche, --max-gemini N höchstens N Gemini-Bilder,
+# --yes ohne Rückfrage (nur für Läufe ohne Mensch). Erfolgreiche Wünsche stehen danach auf
+# "generated", accept setzt "accepted". Fehlerhafte Wünsche bleiben "open" und stehen in der
+# Zusammenfassung; die anderen laufen weiter.
 
 # Variante übernehmen: freistellen/zuschneiden, auf Zielgröße skalieren, an den finalen Pfad
 # schreiben und eine Zeile in assets_gen/log.jsonl anhängen. --out entfällt, wenn der Wunsch
@@ -141,3 +147,5 @@ Bilder prüfen oder bereinigen, die nicht über die Pipeline kamen (aus dem asse
 
 Lokal: nur Strom. Gemini: pro Bild laut aktueller Google-Preisliste.
 `gen_asset.py batch` zeigt vor dem Start, wie viele Gemini-Bilder anstehen, und fragt nach.
+Ohne Konsole (Cloud, CI) gilt die Antwort als Nein: Gemini-Wünsche bleiben offen, lokale laufen.
+`--max-gemini N` ist eine harte Grenze: ganze Wünsche in Listenreihenfolge, bis die nächste sie überschreiten würde.
