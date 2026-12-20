@@ -1,11 +1,17 @@
 {
   "game": "idle-space-cowboy",
-  "prompt_prefix": "2D game asset, comic style with thick black outlines, space western theme, flat cel shading, ",
-  "prompt_suffix": ", single object, centered, plain background, no text",
-  "negative": "text, letters, watermark, logo, gore, blood, realistic photo, pixel art, blurry, cropped",
+  "prompt_prefix": "2D comic illustration for a space western mobile game. ",
+  "prompt_suffix": ". Bold, clean dark outlines with uniform line weight, flat cel shading with one soft shadow tone, dusty desaturated frontier palette with warm low sunlight and small bright accents (teal, orange). Readable at small size. Stylized and playful, not graphic: no blood, no gore, no weapons pointed at anyone. No text, no letters, no numbers, no logos, no watermark. No photorealism, no 3D render.",
+  "negative": "text, letters, numbers, watermark, logo, gore, blood, realistic photo, 3d render, pixel art, blurry, cropped",
   "padding_pct": 6,
   "default_size": "256x256",
   "default_workflow": "zimage_transparent",
   "gemini_for": ["character", "boss", "recurring_monster", "cutscene", "with_reference"],
-  "notes": "Startwert. Hintergründe (Biome, Weltall) mit zimage_opaque und Querformat-Größe anlegen. Meilenstein 6 schärft das nach."
+  "kinds": {
+    "flat": "Flat 2D drawing seen straight from the side, no perspective.",
+    "icon": "Game icon for a mobile shop and menu: one single object, centred, slightly tilted three-quarter view, fills about 80 % of a square image, very bold outline, simple shapes, readable at 96 pixels. No frame, no circle or badge behind it, no background shape.",
+    "background": "Wide horizontal background layer for a side-scrolling runner, landscape 16:9. Keep the lower third calm and uncluttered so a running character and coins stay readable. The left and right edges show similar content at the same height so the image can repeat sideways."
+  },
+  "transparent_suffix": "Only this one object, centred, fully visible, nothing cut off. On a plain, solid, pure white background, no shadow on the ground.",
+  "notes": "Abgeleitet aus docs/Asset_Auftraege.md (Stil-, 2D-, Icon-, Hintergrund-Baustein). Im Spiel gibt es noch keine echten Bilder (nur Platzhalter), daher erst hero und bg_biome1_far erzeugen und als Referenz nutzen. Hintergründe mit zimage_opaque und Querformat."
 }

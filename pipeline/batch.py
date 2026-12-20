@@ -13,7 +13,7 @@ from . import requests_file
 from .comfy import ComfyClient, ComfyRunError, ComfyUnreachable, Workflow, WorkflowError, load_workflow
 from .config import Config
 from .gemini import GeminiClient, GeminiError
-from .generate import Job, Result, candidates_dir, check_id, gemini_prompt, generate_gemini, generate_local, random_seed
+from .generate import Job, Result, candidates_dir, check_id, generate_gemini, generate_local, random_seed
 from .styles import Style, generation_size, parse_size
 
 EXIT_OK = 0
@@ -89,8 +89,13 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
 
     kind = wish.get("kind")
     hint = ""
+    if kind is not None and not isinstance(kind, str):
+        raise PlanError(f"{asset_id}: kind muss ein Text sein")
     if kind and kind in style.gemini_for and backend == "local":
         hint = f"Art '{kind}' ist laut Stil für Gemini gedacht; der Wunsch sagt local, also bleibt es lokal."
+    elif kind and kind not in style.kinds and kind not in style.gemini_for:
+        known = ", ".join(sorted(style.kinds)) or "keine"
+        hint = f"Art '{kind}' hat keinen Baustein im Stil (vorhanden: {known}); Prompt ohne Art-Baustein."
 
     if backend == "gemini":
         transparent = True if transparent is None else transparent
@@ -98,7 +103,7 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
         workflow = _load_checked(remove_bg_path) if transparent and remove_bg_path.exists() else None
         job = Job(
             id=asset_id, game=style.game, prompt=prompt,
-            prompt_full=gemini_prompt(style.full_prompt(prompt), transparent), negative="",
+            prompt_full=style.full_prompt(prompt, transparent, kind, with_refs=bool(refs)), negative="",
             size=f"{width}x{height}", gen_width=width, gen_height=height,
             workflow="remove_bg" if transparent else "", variants=variants, seed=None,
             transparent=transparent, padding_pct=style.padding_pct, backend="gemini",
@@ -116,7 +121,7 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
         raise PlanError(f"{asset_id}: transparent={str(transparent).lower()} passt nicht zu Workflow {workflow_name}")
     gen_width, gen_height = generation_size(width, height)
     job = Job(
-        id=asset_id, game=style.game, prompt=prompt, prompt_full=style.full_prompt(prompt),
+        id=asset_id, game=style.game, prompt=prompt, prompt_full=style.full_prompt(prompt, workflow_transparent, kind),
         negative=style.negative, size=f"{width}x{height}", gen_width=gen_width, gen_height=gen_height,
         workflow=workflow_name, variants=variants, seed=seed if seed is not None else random_seed(),
         transparent=workflow_transparent, padding_pct=style.padding_pct,

@@ -15,7 +15,6 @@ from typing import Any, Callable
 import requests
 from PIL import Image
 
-WHITE_BACKGROUND = " On a plain, solid, pure white background, no shadow on the ground."
 
 # Aspect ratios the image model accepts.
 ASPECT_RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")

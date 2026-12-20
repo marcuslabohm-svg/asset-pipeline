@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+
+# Background removal (BiRefNet) and hole closing work best on plain white.
+DEFAULT_TRANSPARENT_SUFFIX = ("Only this one object, centred, fully visible, nothing cut off. "
+                              "On a plain, solid, pure white background, no shadow on the ground.")
+DEFAULT_REFERENCE_SUFFIX = "Match the drawing style, line work and colours of the attached reference image."
 
 
 class StyleError(Exception):
@@ -20,9 +25,22 @@ class Style:
     default_size: str
     default_workflow: str
     gemini_for: tuple[str, ...]
+    kinds: dict[str, str] = field(default_factory=dict)  # asset kind -> extra block (2D, icon, background ...)
+    transparent_suffix: str = DEFAULT_TRANSPARENT_SUFFIX
+    reference_suffix: str = DEFAULT_REFERENCE_SUFFIX
 
-    def full_prompt(self, prompt: str) -> str:
-        return f"{self.prompt_prefix}{prompt.strip()}{self.prompt_suffix}"
+    def full_prompt(self, prompt: str, transparent: bool = False, kind: str | None = None,
+                    with_refs: bool = False) -> str:
+        """prefix + prompt + suffix, then the kind block, the reference hint (Gemini with refs) and,
+        for transparent assets, the background block."""
+        text = f"{self.prompt_prefix}{prompt.strip().rstrip('.')}{self.prompt_suffix}".strip()
+        extras = [self.kinds.get(kind or "", ""), self.reference_suffix if with_refs else "",
+                  self.transparent_suffix if transparent else ""]
+        for block in (b.strip() for b in extras):
+            if block:
+                text = text if text.endswith((".", "!", "?")) else text + "."
+                text = f"{text} {block}"
+        return text
 
 
 def load_style(styles_dir: Path, game: str) -> Style:
@@ -44,6 +62,9 @@ def load_style(styles_dir: Path, game: str) -> Style:
             default_size=data["default_size"],
             default_workflow=data["default_workflow"],
             gemini_for=tuple(data.get("gemini_for", [])),
+            kinds=dict(data.get("kinds", {})),
+            transparent_suffix=data.get("transparent_suffix", DEFAULT_TRANSPARENT_SUFFIX),
+            reference_suffix=data.get("reference_suffix", DEFAULT_REFERENCE_SUFFIX),
         )
     except KeyError as error:
         raise StyleError(f"{path.name}: Feld {error} fehlt.") from None

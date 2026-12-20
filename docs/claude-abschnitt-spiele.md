@@ -47,8 +47,9 @@ Die vollständige Beschreibung steht dort in `README.md` und `CLAUDE.md`.
 - `assets_gen/candidates/` (Rohbilder mit Metadaten) nie committen; steht in `.gitignore`.
 - Kein Bild ohne Eintrag in `assets_gen/log.jsonl` in `assets/`. So bleibt jedes Bild reproduzierbar
   und die Modell-Lizenz ist nachweisbar.
-- Prompts beschreiben nur den Inhalt. Stil, Linien und Farben kommen aus
-  `asset-pipeline/styles/<spiel>.json`; nicht in jeden Prompt kopieren.
+- Prompts beschreiben nur den Inhalt, auf Englisch. Stil, Linien, Farben und Hintergrund kommen aus
+  `asset-pipeline/styles/<spiel>.json`; nicht in jeden Prompt kopieren. Die Ansicht wählt `"kind"`
+  im Wunsch (Bausteine unter `kinds` im Stil, z. B. `flat`, `counter`, `icon`, `background`).
 - Funktion und Grafik getrennt halten: Szenen referenzieren Bilder über feste Pfade, damit ein
   Bild ausgetauscht werden kann, ohne Code anzufassen.
 - Bestehende, von Marcus gelieferte Bilder nicht ersetzen, außer er bittet darum.

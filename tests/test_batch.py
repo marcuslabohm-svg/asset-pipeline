@@ -72,7 +72,8 @@ def test_plan_defaults_come_from_style(style, config):
     job = plan.job
     assert (job.backend, job.workflow, job.variants, job.size, job.transparent) == \
         ("local", style.default_workflow, 4, style.default_size, True)
-    assert job.prompt_full == style.full_prompt("a pear") and job.seed is not None
+    assert job.prompt_full == style.full_prompt("a pear", transparent=True) and job.seed is not None
+    assert job.prompt_full.endswith("pure white background, no shadow on the ground.")
 
 
 def test_plan_opaque_picks_opaque_workflow(style, config):
@@ -268,3 +269,23 @@ def test_accept_marks_wish_accepted(tmp_path, style, config):
     assert gen_asset.main(["accept", "--repo", str(repo), "--id", "apple", "--variant", "1"]) == 0
     assert statuses(repo) == {"apple": "accepted"}
     assert (repo / "assets/apple.png").exists()
+
+
+def test_full_prompt_blocks_in_order():
+    from pipeline.styles import Style
+
+    style = Style(game="g", prompt_prefix="Prefix: ", prompt_suffix=". Suffix", negative="", padding_pct=0,
+                  default_size="64x64", default_workflow="w", gemini_for=(), kinds={"icon": "Icon block."},
+                  transparent_suffix="White.", reference_suffix="Ref.")
+    assert style.full_prompt(" a coin. ") == "Prefix: a coin. Suffix"
+    assert style.full_prompt("a coin", transparent=True, kind="icon", with_refs=True) == \
+        "Prefix: a coin. Suffix. Icon block. Ref. White."
+    assert style.full_prompt("a coin", kind="unknown") == "Prefix: a coin. Suffix"
+
+
+def test_plan_kind_block_and_unknown_kind_hint(style, config):
+    from dataclasses import replace
+
+    with_kinds = replace(style, kinds={"flat": "Flat 2D drawing."})
+    assert "Flat 2D drawing." in build_plan({"id": "x", "prompt": "p", "kind": "flat"}, with_kinds, config).job.prompt_full
+    assert "keinen Baustein" in build_plan({"id": "x", "prompt": "p", "kind": "odd"}, with_kinds, config).hint

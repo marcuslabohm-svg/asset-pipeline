@@ -205,7 +205,7 @@ def test_cli_one_into_game_repo(tmp_path, fake_comfy, capsys):
     assert (folder / "v1.png").exists() and (folder / "v2.png").exists()
     assert (tmp_path / "assets_gen" / "candidates" / ".gdignore").exists()  # Godot skips raw candidates
     assert str(folder / "v2.png") in out
-    assert fake_comfy.prompts[0]["69"]["inputs"]["text"].startswith("children's game asset")
+    assert fake_comfy.prompts[0]["69"]["inputs"]["text"].startswith("A children's picture book illustration")
 
 
 @pytest.mark.parametrize(
