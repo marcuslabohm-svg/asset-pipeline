@@ -49,7 +49,7 @@ def load_style(styles_dir: Path, game: str) -> Style:
         known = ", ".join(sorted(p.stem for p in styles_dir.glob("*.json"))) or "keine"
         raise StyleError(f"Kein Stil für '{game}'. Vorhanden: {known}")
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))  # BOM: Notepad, PowerShell 5.1
     except json.JSONDecodeError as error:
         raise StyleError(f"{path.name} ist kein gültiges JSON: {error}") from None
     try:

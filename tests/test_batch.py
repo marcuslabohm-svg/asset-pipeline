@@ -289,3 +289,11 @@ def test_plan_kind_block_and_unknown_kind_hint(style, config):
     with_kinds = replace(style, kinds={"flat": "Flat 2D drawing."})
     assert "Flat 2D drawing." in build_plan({"id": "x", "prompt": "p", "kind": "flat"}, with_kinds, config).job.prompt_full
     assert "keinen Baustein" in build_plan({"id": "x", "prompt": "p", "kind": "odd"}, with_kinds, config).hint
+
+
+def test_wish_list_with_bom_from_powershell(tmp_path):
+    (tmp_path / "assets_gen").mkdir()
+    requests_file.requests_path(tmp_path).write_bytes(b"\xef\xbb\xbf" + json.dumps([wish("apple")]).encode())
+    assert requests_file.load(tmp_path)[0]["id"] == "apple"
+    assert requests_file.set_status(tmp_path, "apple", "generated")
+    assert not requests_file.requests_path(tmp_path).read_bytes().startswith(b"\xef\xbb\xbf")

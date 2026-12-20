@@ -22,7 +22,7 @@ def load(repo: Path) -> list[dict[str, Any]]:
     if not path.exists():
         raise RequestsError(f"Keine Wunschliste: {path} fehlt.")
     try:
-        wishes = json.loads(path.read_text(encoding="utf-8"))
+        wishes = json.loads(path.read_text(encoding="utf-8-sig"))  # BOM: PowerShell 5.1, Notepad
     except json.JSONDecodeError as error:
         raise RequestsError(f"{path.name} ist kein gültiges JSON: {error}") from None
     if not isinstance(wishes, list) or not all(isinstance(w, dict) for w in wishes):

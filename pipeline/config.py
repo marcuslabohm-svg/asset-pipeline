@@ -52,7 +52,7 @@ def load_config(repo_root: Path = REPO_ROOT) -> Config:
     source = None
     if path.exists():
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))  # BOM: Notepad, PowerShell 5.1
         except (OSError, json.JSONDecodeError) as error:
             raise ConfigError(f"{path} ist kein gültiges JSON: {error}") from None
         if not isinstance(data, dict):
