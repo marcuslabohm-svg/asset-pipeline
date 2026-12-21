@@ -22,7 +22,10 @@ KI-Agenten optimiert. Code-Bezeichner auf Englisch, Doku und Meldungen an Marcus
    `ALLOWED_MODELS` in `pipeline/licenses.py`. Unbekanntes Modell: Warnung, Asset im Log als
    `license_unchecked` markieren.
    - Erlaubt: Z-Image Turbo/Base (Apache 2.0), SDXL Base 1.0 (OpenRAIL++), Flux.1 **Schnell**
-     (Apache 2.0), BiRefNet (MIT), Qwen-Image (Apache 2.0).
+     (Apache 2.0), BiRefNet (MIT), Qwen-Image (Apache 2.0), für Bild zu 3D TRELLIS.2 und Pixal3D (MIT)
+     sowie DINOv3 (eigene Lizenz von Meta: kommerziell erlaubt, ohne Gebühr, Ergebnisse gehören uns;
+     Nutzung heißt Zustimmung, kalifornisches Recht, Freistellung von Meta, kein militärischer Einsatz.
+     Von Marcus am 2026-12-21 angenommen).
    - Nicht erlaubt: Flux.1 Dev, RMBG-2.0 (nur nicht-kommerziell), LoRAs ohne geprüfte Lizenz.
 4. **Geheimnisse** nur aus Umgebungsvariablen (`GEMINI_API_KEY`). Nie in Dateien, Logs oder Commits.
 5. **Kandidaten nie ins Spiele-Repo committen**, nur übernommene Assets.

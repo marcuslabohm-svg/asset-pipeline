@@ -12,6 +12,9 @@ from pipeline.licenses import classify, is_model_file
         ("flux1-schnell-fp8.safetensors", "flux1_schnell", "Apache-2.0"),
         ("birefnet_v2_dis5k_bf16.safetensors", "birefnet", "MIT"),
         ("subfolder\\qwen_3_4b.safetensors", "qwen_3_4b (Text-Encoder Z-Image)", "Apache-2.0"),
+        ("trellis_2_shape_vae_bf16.safetensors", "trellis_2 (Microsoft TRELLIS.2)", "MIT"),
+        ("pixal3d_multiview_int8_convrot.safetensors", "pixal3d", "MIT"),
+        ("dino_v3_L_naf_fp32.safetensors", "dino_v3 (Bild-Encoder für TRELLIS.2/Pixal3D)", "DINOv3-License"),
     ],
 )
 def test_allowed(filename, model, license_id):
