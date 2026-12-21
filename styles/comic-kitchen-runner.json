@@ -1,0 +1,21 @@
+{
+  "game": "comic-kitchen-runner",
+  "prompt_prefix": "Artwork for a cheerful 3D endless-runner mobile game for children aged 4 to 8, based on hand-drawn comic animal characters. ",
+  "prompt_suffix": ". Warm, friendly palette: honey and caramel wood tones, cream, muted greens, soft pinks and blues, small bright accents. Rounded, chunky, simple shapes, cheerful and calm. Nothing scary, no weapons, no text, no letters, no numbers, no logos.",
+  "negative": "text, letters, numbers, watermark, logo, scary, violent, weapon, realistic photo, blurry, cropped, extra limbs",
+  "padding_pct": 6,
+  "default_size": "512x512",
+  "default_workflow": "zimage_transparent",
+  "gemini_for": ["model_sheet", "title_logo", "app_icon", "with_reference"],
+  "kinds": {
+    "model_sheet": "Character turnaround sheet for building a stylized low-poly 3D model: the same character four times in one row at the same height and scale, evenly spaced on a plain white background, from left to right: front view, back view, left side view, right side view (order expected by the ComfyUI template 3d_pixal3d_multi_views). Neutral A-pose, arms held slightly away from the body, legs apart, mouth closed, nothing in the hands. Clean flat toon colours with one soft shadow tone and a dark outline, even soft studio light, no perspective distortion. The back view shows all clothing, tail and hat details.",
+    "model_front": "One single character or object for image-to-3D: front view, slightly from above, neutral A-pose with arms held away from the body and legs apart, fully visible from head to feet. Clean flat toon colours, one soft shadow tone, dark outline, even soft light, no cast shadow, no motion lines.",
+    "flat": "Children's picture book illustration drawn by hand with coloured pencils on textured paper, bold slightly wobbly dark brown-black outline, flat 2D view straight from the front, no perspective. Not vector art, no glossy highlights.",
+    "icon": "Game icon for a mobile menu: one single object, centred, slightly tilted three-quarter view, fills about 80 % of a square image, very bold dark outline, coloured-pencil texture, readable at 96 pixels. No frame, no badge behind it.",
+    "fx": "Small simple shape for a particle effect: one single soft white shape on its own, bright and clean, no outline texture, readable when tiny. It will be tinted in the game.",
+    "background": "Children's picture book illustration drawn by hand with coloured pencils on textured paper, bold slightly wobbly dark outlines. Tall portrait scene that fills the whole image edge to edge, 9:16. Keep the middle calm and uncluttered for buttons and cards, no characters."
+  },
+  "transparent_suffix": "Only this one object, centred, fully visible, nothing cut off. On a plain, solid, pure white background, no shadow on the ground.",
+  "reference_suffix": "Keep the character exactly as in the reference image: same proportions, colours, clothing, hat and face, only change the pose and the view as described.",
+  "notes": "Vorschlag für den Comic-Kitchen-Runner (dort docs/Asset_Liste.md, ADR 0009). 3D-Vorlagen (model_sheet, model_front) im Toon-Look mit klaren Flächen, damit Bild zu 3D und Modellieren sauber gelingen; UI, Icons und Hintergründe im Buntstift-Look von Comic Kitchen. model_sheet braucht ein Referenzbild der Comic-Kitchen-Figur, daher Gemini (nur nach Rückfrage). Hintergründe im Hochformat mit zimage_opaque. Prompts auf Englisch, nur das Motiv."
+}
