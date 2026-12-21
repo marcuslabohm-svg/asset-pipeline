@@ -24,6 +24,10 @@ ALLOWED_MODELS: dict[str, tuple[str, str]] = {
     "qwen_2.5_vl_7b": ("qwen_2.5_vl_7b (Text-Encoder Qwen-Image)", "Apache-2.0"),
     "t5xxl": ("t5xxl (Text-Encoder Flux)", "Apache-2.0"),
     "clip_l": ("clip_l (Text-Encoder)", "MIT"),
+    # Bild zu 3D (ComfyUI ab 0.42, Comfy-Org-Pakete), geprüft 2026-12-21
+    "trellis_2": ("trellis_2 (Microsoft TRELLIS.2)", "MIT"),
+    "pixal3d": ("pixal3d", "MIT"),
+    "dino_v3": ("dino_v3 (Bild-Encoder für TRELLIS.2/Pixal3D)", "DINOv3-License"),
 }
 
 # prefix -> reason
