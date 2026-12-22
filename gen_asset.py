@@ -41,7 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument("--workflow", help="Workflow aus workflows/ (Standard: aus dem Stil)")
     one.add_argument("--backend", choices=("local", "gemini"), default="local",
                      help="gemini kostet pro Bild und wird nur genutzt, wenn hier angegeben")
-    one.add_argument("--ref", action="append", help="Referenzbild für Gemini (mehrfach erlaubt)")
+    one.add_argument("--ref", action="append",
+                     help="Referenzbild: lokal genau eines als Bildvorlage, für Gemini mehrfach erlaubt")
+    one.add_argument("--strength", type=float, metavar="0..1",
+                     help="lokal mit --ref: wie stark die Vorlage verändert wird (klein = nah an der Vorlage)")
     one.add_argument("--opaque", action="store_true", help="nicht freistellen (Hintergründe)")
     one.add_argument("--kind", help="Asset-Art, z. B. icon oder flat: fügt den Baustein aus dem Stil an")
     one.add_argument("--repo", type=Path, help="Spiele-Repo: Kandidaten nach <repo>/assets_gen/candidates/<name>/")
@@ -84,7 +87,7 @@ def cmd_one(args: argparse.Namespace) -> int:
     wish = {
         "id": args.name, "prompt": args.prompt, "size": args.size, "variants": args.variants,
         "seed": args.seed, "workflow": args.workflow, "backend": args.backend, "refs": args.ref or [],
-        "transparent": False if args.opaque else None, "kind": args.kind,
+        "transparent": False if args.opaque else None, "kind": args.kind, "strength": args.strength,
     }
     try:
         config = load_config()

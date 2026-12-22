@@ -10,10 +10,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .comfy import TITLE_OUT, ComfyClient, ComfyUnreachable, Workflow, apply_inputs, remove_background
+from .comfy import TITLE_OUT, ComfyClient, ComfyRunError, ComfyUnreachable, Workflow, apply_inputs, remove_background
 from .config import REPO_ROOT
 from .gemini import GeminiClient, aspect_ratio
 from .licenses import classify
+from .post import on_white
 
 # Loader nodes whose model file is "the" model of a workflow (for the log).
 MAIN_MODEL_LOADERS = ("UNETLoader", "CheckpointLoaderSimple", "UnetLoaderGGUF", "DiffusionModelLoader")
@@ -37,7 +38,8 @@ class Job:
     transparent: bool
     padding_pct: float = 0.0  # from the style, used when the candidate is accepted
     backend: str = "local"    # "local" | "gemini"
-    refs: list[str] = field(default_factory=list)  # reference images (Gemini), as given
+    refs: list[str] = field(default_factory=list)  # reference images (local: one template), as given
+    strength: float | None = None  # local with template: share that is redrawn (0 keep, 1 ignore)
 
 
 @dataclass
@@ -102,18 +104,30 @@ def pipeline_commit() -> str:
         return ""
 
 
+def upload_template(client: ComfyClient, path: Path, asset_id: str) -> str:
+    """Sends the template picture of a job to ComfyUI; returns the name IN_IMAGE needs."""
+    try:
+        picture = on_white(path)
+    except OSError:
+        raise ComfyRunError(f"Bildvorlage {path.name} ist kein lesbares Bild.") from None
+    return client.upload_image(picture, f"{asset_id}_ref.png")
+
+
 def generate_local(job: Job, workflow: Workflow, client: ComfyClient, folder: Path,
-                   progress: Callable[[str], None] = print) -> Result:
+                   progress: Callable[[str], None] = print, template: Path | None = None) -> Result:
+    """template: picture to start from, for workflows with IN_IMAGE."""
     model, licenses, unchecked = model_info(workflow)
     result = Result(job=job, model=model, license=licenses, license_unchecked=unchecked, folder=folder)
     prepare_folder(folder)
     output_node = workflow.titles[TITLE_OUT][0]
+    image_name = upload_template(client, template, job.id) if template else ""
     for index in range(job.variants):
         seed = job.seed + index
         progress(f"  Variante {index + 1}/{job.variants} (Seed {seed}) ...")
         prompt = apply_inputs(
             workflow, job.prompt_full, seed, job.gen_width, job.gen_height,
             negative=job.negative, filename_prefix=f"asset-pipeline/{job.game}/{job.id}",
+            image=image_name, strength=job.strength,
         )
         image = client.run(prompt, output_node)[0]
         path = folder / f"v{index + 1}.png"

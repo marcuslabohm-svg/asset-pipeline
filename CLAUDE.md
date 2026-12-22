@@ -78,7 +78,10 @@ tests/                    pytest, ComfyUI und Gemini gemockt
 - Workflow-JSON laden (API-Format: `{node_id: {class_type, inputs, _meta: {title}}}`).
 - Nodes über `_meta.title` finden: `IN_PROMPT`, `IN_NEGATIVE`, `IN_SEED`, `IN_SIZE`, `OUT_IMAGE`,
   optional `IN_IMAGE`. Fehlt ein Pflicht-Titel: Fehlermeldung mit dem Hinweis, wie man in ComfyUI umbenennt.
+- `IN_IMAGE` in einem Workflow mit `IN_PROMPT` heißt: Er zeichnet eine Bildvorlage neu (img2img). Dann muss der
+  Node `IN_SEED` den Eingang `denoise` haben; dorthin geht die Stärke (`strength`).
 - Werte setzen: Prompt-Text, Seed, Breite/Höhe. Referenzbild vorher per `POST /upload/image` hochladen.
+- Die Bildvorlage wird vor dem Hochladen auf Weiß gelegt (`on_white`): Der VAE kennt keine Transparenz.
 - `POST /prompt` mit `{"prompt": workflow, "client_id": uuid}` -> `prompt_id`.
 - `GET /history/{prompt_id}` pollen (1 s Abstand, Timeout aus der Config), dann
   Bilder des `OUT_IMAGE`-Nodes per `GET /view?filename=…&subfolder=…&type=output` laden.
@@ -134,6 +137,11 @@ nur auf dem PC. Format:
 - Pflicht: `id`, `prompt`. Alles andere hat Standardwerte: `size` und `workflow` aus dem Stil,
   `variants` 4, `backend` local, `transparent` aus dem Workflow. `refs` sind relativ zum Spiele-Repo.
   Optional `seed` (nur lokal) und `kind` (Asset-Art, z. B. `character`).
+- `refs` lokal: genau ein Bild als Vorlage, gezeichnet mit `zimage_ref_transparent` oder (bei
+  `"transparent": false`) `zimage_ref_opaque`. Mehrere Bilder setzt das Spiele-Repo vorher zu einem zusammen.
+  Optional `strength` (über 0 bis 1): Anteil, der neu gezeichnet wird; Standard ist `denoise` im Workflow.
+  Die Vorlage liegt im Spiele-Repo unter `assets_gen/refs/` und wird committet, `redo` braucht sie.
+  Der Referenz-Satz des Stils gilt nur für Gemini: Der Text-Encoder von Z-Image sieht das Bild nicht.
 - `status`: `open` -> `generated` (Kandidaten liegen bereit) -> `accepted` / `rejected`.
 - `backend`: `local` (Standard) oder `gemini`. Regeln, wann was, stehen im Stil des Spiels.
   Steht `kind` in `gemini_for` des Stils, der Wunsch sagt aber `local`, gibt `batch` nur einen
@@ -161,7 +169,7 @@ Im Spiele-Repo gehören dazu:
 {"id":"fruit_banana","out":"assets/fruits/fruit_banana.png","backend":"local","workflow":"zimage_transparent","model":"z_image_turbo","seed":123456,"prompt_full":"<Stil-Präfix + Prompt>","negative":"…","size":"512x512","variant":2,"license":"Apache-2.0","created":"2026-12-19T16:00:00+01:00","pipeline_commit":"abc1234"}
 ```
 
-`redo` liest diese Zeile und erzeugt dasselbe Bild erneut (gleicher Workflow, Seed, Prompt).
+`redo` liest diese Zeile und erzeugt dasselbe Bild erneut (gleicher Workflow, Seed, Prompt, Vorlage und Stärke).
 
 ## Stile (`styles/<spiel>.json`)
 

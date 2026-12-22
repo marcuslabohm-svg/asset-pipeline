@@ -9,7 +9,7 @@ from pipeline import generate, log
 from pipeline.adopt import AdoptError, accept, redo
 from pipeline.comfy import ComfyClient, load_workflow
 from pipeline.config import REPO_ROOT
-from test_generate import FakeSession
+from test_generate import FakeSession, Response
 
 
 def raw_png(color=(200, 50, 50, 255)):
@@ -114,6 +114,39 @@ def test_redo_reports_difference_and_replaces(game_repo):
     assert result.path == target.resolve()
     with Image.open(target) as image:
         assert image.getpixel((0, 0))[3] == 0  # restored from the log, transparent corner
+
+
+def test_redo_with_template_picture(tmp_path):
+    """The template lies in the game repo; without it the picture cannot be made again."""
+    class Session(StableSession):
+        uploads: list = []
+
+        def post(self, url, json=None, timeout=None, files=None, data=None):
+            if url.endswith("/upload/image"):
+                self.uploads.append(files["image"][0])
+                return Response(200, {"name": "stored.png"})
+            return super().post(url, json, timeout)
+
+    template = tmp_path / "assets_gen" / "refs" / "scene.png"
+    template.parent.mkdir(parents=True)
+    Image.new("RGB", (32, 32), (10, 200, 10)).save(template)
+    flow = load_workflow(REPO_ROOT / "workflows" / "zimage_ref_opaque.json")
+    job = generate.Job(id="scene", game="g", prompt="p", prompt_full="p", negative="", size="32x32", gen_width=1024,
+                       gen_height=1024, workflow="zimage_ref_opaque", variants=1, seed=7, transparent=False,
+                       refs=["assets_gen/refs/scene.png"], strength=0.4)
+    generate.generate_local(job, flow, ComfyClient("http://c", session=Session()),
+                            generate.candidates_dir(job.id, job.game, tmp_path), progress=lambda _: None, template=template)
+    accept(tmp_path, "scene", 1, "assets/scene.png")
+
+    session = Session()
+    comfy = ComfyClient("http://c", session=session)
+    assert redo(tmp_path, "scene", REPO_ROOT / "workflows", comfy, progress=lambda _: None).identical is True
+    assert session.prompts[0]["80"]["inputs"]["image"] == "stored.png"
+    assert session.prompts[0]["72"]["inputs"]["denoise"] == 0.4
+    template.unlink()
+    with pytest.raises(AdoptError, match="Bildvorlage .* fehlt") as error:
+        redo(tmp_path, "scene", REPO_ROOT / "workflows", comfy, progress=lambda _: None)
+    assert error.value.exit_code == 2
 
 
 def test_redo_unknown_id_is_exit_7(tmp_path):

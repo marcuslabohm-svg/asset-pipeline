@@ -10,7 +10,7 @@ from PIL import Image, ImageChops
 
 from . import log, requests_file
 from .comfy import ComfyClient, apply_inputs, load_workflow, TITLE_OUT
-from .generate import candidates_dir
+from .generate import candidates_dir, upload_template
 from .post import process_file
 from .styles import parse_size
 
@@ -119,10 +119,17 @@ def redo(repo: Path, asset_id: str, workflows_dir: Path, client: ComfyClient, re
     if not workflow_path.exists():
         raise AdoptError(f"Workflow {workflow_path.name} aus dem Log fehlt.", EXIT_BAD_ARGS)
     workflow = load_workflow(workflow_path)
+    image_name = ""
+    if workflow.takes_image:
+        template = repo / (entry.get("refs") or [""])[0]
+        if not template.is_file():
+            raise AdoptError(f"Bildvorlage {template} fehlt. Zum Wiederholen muss sie im Spiele-Repo liegen.", EXIT_BAD_ARGS)
+        image_name = upload_template(client, template, asset_id)
 
     progress(f"{asset_id}: Seed {entry['seed']}, {entry['workflow']}, {entry['gen_width']}x{entry['gen_height']} ...")
     prompt = apply_inputs(workflow, entry["prompt_full"], entry["seed"], entry["gen_width"], entry["gen_height"],
-                          negative=entry.get("negative") or "", filename_prefix=f"asset-pipeline/redo/{asset_id}")
+                          negative=entry.get("negative") or "", filename_prefix=f"asset-pipeline/redo/{asset_id}",
+                          image=image_name, strength=entry.get("strength"))
     raw = client.run(prompt, workflow.titles[TITLE_OUT][0])[0]
 
     folder = candidates_dir(asset_id, "", repo)

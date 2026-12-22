@@ -2,7 +2,7 @@
 
 Erzeugt Bild-Assets für die Godot-Spiele **Comic Kitchen** und **Idle Space Cowboy**.
 Einfache Assets entstehen kostenlos lokal auf dem eigenen PC (ComfyUI, AMD RX 9070, 16 GB VRAM),
-komplexe Assets wie Figuren und Bearbeitungen mit Referenzbild über die Gemini-API.
+auch nach einer Bildvorlage; komplexe Assets wie Figuren mit mehreren Referenzbildern über die Gemini-API.
 
 Ein Werkzeug für beide Spiele: die Spiele-Repos rufen `gen_asset.py` auf, statt eigenen
 Generierungscode zu haben.
@@ -74,15 +74,18 @@ setx TORCH_BLAS_PREFER_HIPBLASLT 0
 1. In ComfyUI den Workflow bauen (z. B. Prompt -> Z-Image -> Remove Background -> Save Image).
 2. Die Nodes, die das Skript befüllt, **umbenennen** (Rechtsklick -> Title):
    `IN_PROMPT`, `IN_NEGATIVE` (falls vorhanden), `IN_SEED`, `IN_SIZE`, `OUT_IMAGE`.
-   Für Workflows mit Referenzbild zusätzlich `IN_IMAGE`.
+   Für Workflows mit Bildvorlage zusätzlich `IN_IMAGE` (*Load Image*); `IN_SIZE` ist dort der Node
+   *Upscale Image*, und der Sampler `IN_SEED` braucht den Eingang `denoise` (Stärke).
 3. Menü -> Workflow -> **Export (API)** und als `workflows/<name>.json` speichern.
 
-Workflow-Namen (`zimage_transparent` und `zimage_opaque` liegen schon bei, die übrigen exportierst du bei Bedarf):
+Workflow-Namen (die vier `zimage_*` liegen schon bei, die übrigen exportierst du bei Bedarf):
 
 | Datei | Inhalt |
 |---|---|
 | `zimage_transparent.json` | Z-Image Turbo + BiRefNet, PNG mit Alpha. Standard für Icons, Items, Knöpfe |
 | `zimage_opaque.json` | Z-Image Turbo ohne Freistellen. Hintergründe (abgeleitet aus `zimage_transparent.json`) |
+| `zimage_ref_opaque.json` | Wie `zimage_opaque`, zeichnet aber eine Bildvorlage neu (img2img) statt bei Null anzufangen |
+| `zimage_ref_transparent.json` | Dasselbe mit Freistellen |
 | `sdxl_icon.json` | SDXL + Stil-LoRA + BiRefNet. Schnelle Massenware |
 | `flux_schnell.json` | Flux.1 Schnell + BiRefNet. Wenn der Prompt genau eingehalten werden muss |
 | `remove_bg.json` | Nur BiRefNet. Stellt fertige Bilder frei, auch Gemini-Ergebnisse |
@@ -117,6 +120,19 @@ python gen_asset.py accept --repo C:\Users\<du>\source\comic-kitchen --id fruit_
 # mit Hinweis, ob es pixelgleich ist; --replace schreibt es an den finalen Pfad.
 python gen_asset.py redo --repo C:\Users\<du>\source\comic-kitchen --id fruit_banana
 ```
+
+```powershell
+# Lokal nach einer Bildvorlage: Motiv, Aufbau und Farben kommen aus dem Bild, der Prompt beschreibt dasselbe Motiv.
+# --strength 0.3 bleibt nah an der Vorlage, 0.7 zeichnet frei nach (ohne Angabe: Wert aus dem Workflow, 0.55).
+python gen_asset.py one --game comic-kitchen-runner --name app_icon --prompt "a beaver running with a slice of cake" `
+  --ref assets_gen\refs\app_icon.png --strength 0.4 --opaque --repo .
+```
+
+In der Wunschliste heißt das `"refs": ["assets_gen/refs/app_icon.png"], "strength": 0.4`. Lokal geht genau eine
+Vorlage; mehrere Bilder vorher zu einem zusammensetzen. Transparente Stellen der Vorlage werden weiß.
+Ist die Vorlage schon eine fertige Zeichnung, passen 0.35 bis 0.4: Ab 0.5 ändern sich Muster und Fell
+(Vergleich am App-Icon des Runners).
+Die Vorlage gehört ins Spiele-Repo, sonst kann `redo` das Bild nicht wiederholen.
 
 ```powershell
 # Gemini (kostet pro Bild), mit Stil-Referenz; freigestellt wird in ComfyUI

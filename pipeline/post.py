@@ -1,6 +1,7 @@
 """Post-processing with Pillow: from the native model image to the final game asset."""
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -75,6 +76,18 @@ def process_opaque(image: Image.Image, width: int, height: int) -> Image.Image:
     left = (size[0] - width) // 2
     top = (size[1] - height) // 2
     return image.crop((left, top, left + width, top + height))
+
+
+def on_white(path: Path) -> bytes:
+    """PNG bytes of a template picture laid on white: the VAE sees no transparency, it would show
+    whatever colour lies below. Pixels only, so no metadata reaches ComfyUI either."""
+    with Image.open(path) as image:
+        picture = image.convert("RGBA")
+    white = Image.new("RGBA", picture.size, (255, 255, 255, 255))
+    white.alpha_composite(picture)
+    buffer = io.BytesIO()
+    white.convert("RGB").save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def process_file(source: Path, target: Path, width: int, height: int, transparent: bool, padding_pct: float) -> Path:

@@ -42,6 +42,8 @@ Ein Wunsch in `assets_gen/requests.json` (Format: asset-pipeline/CLAUDE.md, „W
   `asset-pipeline/styles/<spiel>.json`; nicht in den Prompt kopieren.
 - `kind` wählt die Ansicht (Bausteine unter `kinds` im Stil, siehe „Spielspezifisch“).
 - `out` ist der Pfad im Spiel, relativ zum Repo.
+- `refs` mit genau einem Bild: Das Modell zeichnet diese Vorlage neu, `strength` (0 bis 1) sagt, wie stark.
+  Die Vorlage liegt unter `assets_gen/refs/` und wird committet.
 
 ### Auswahl und Übernahme
 

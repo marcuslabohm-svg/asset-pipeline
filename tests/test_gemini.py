@@ -48,10 +48,12 @@ class ComfyWithUpload(FakeSession):
     def __init__(self):
         super().__init__()
         self.uploads = []
+        self.pictures = []
 
     def post(self, url, json=None, timeout=None, files=None, data=None):
         if url.endswith("/upload/image"):
             self.uploads.append(files["image"][0])
+            self.pictures.append(files["image"][1])
             return Response(200, {"name": files["image"][0]})
         return super().post(url, json, timeout)
 
@@ -178,11 +180,15 @@ def test_cli_gemini_needs_key(capsys):
     assert "GEMINI_API_KEY" in capsys.readouterr().out
 
 
-def test_cli_ref_only_with_gemini(tmp_path, capsys):
+def test_cli_ref_without_backend_stays_local(tmp_path, capsys, key):
+    """One picture is the local template, several are for Gemini, which nobody asked for here."""
     ref = tmp_path / "r.png"
     ref.write_bytes(b"x")
-    assert gen_asset.main(["one", "--game", "comic-kitchen", "--name", "x", "--prompt", "p", "--ref", str(ref)]) == 2
-    assert "nur mit Backend gemini" in capsys.readouterr().out
+    call = ["one", "--game", "comic-kitchen", "--name", "x", "--prompt", "p", "--ref", str(ref)]
+    assert gen_asset.main(call) == 3
+    assert "Vorlage r.png" in capsys.readouterr().out
+    assert gen_asset.main(call + ["--ref", str(ref)]) == 2
+    assert "genau eine Bildvorlage" in capsys.readouterr().out
 
 
 def test_cli_local_never_calls_gemini(monkeypatch, key):
