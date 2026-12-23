@@ -81,6 +81,20 @@ def parse_size(text: str) -> tuple[int, int]:
     return width, height
 
 
+GEN_STEP = 16  # Z-Image: 8 pixels per VAE cell, 2 cells per patch
+MAX_GEN_PIXELS = 2_400_000  # tried on the RX 9070 (16 GB): 1008x2240 takes a bit over two minutes
+
+
+def parse_gen_size(text: str) -> tuple[int, int]:
+    """Drawing size given by a wish instead of generation_size(), for pictures with many small details."""
+    width, height = parse_size(text)
+    if width % GEN_STEP or height % GEN_STEP:
+        raise ValueError(f"gen_size '{text}': Breite und Höhe müssen durch {GEN_STEP} teilbar sein")
+    if width * height > MAX_GEN_PIXELS:
+        raise ValueError(f"gen_size '{text}' ist zu groß, höchstens {MAX_GEN_PIXELS / 1e6:g} Millionen Pixel")
+    return width, height
+
+
 def generation_size(width: int, height: int, native_edge: int = 1024, multiple: int = 64) -> tuple[int, int]:
     """Native model size with the target's aspect ratio: long edge = native_edge, both multiples of 64."""
     scale = native_edge / max(width, height)

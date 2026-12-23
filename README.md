@@ -134,6 +134,11 @@ Ist die Vorlage schon eine fertige Zeichnung, passen 0.35 bis 0.4: Ab 0.5 änder
 (Vergleich am App-Icon des Runners).
 Die Vorlage gehört ins Spiele-Repo, sonst kann `redo` das Bild nicht wiederholen.
 
+Bilder über den ganzen Bildschirm brauchen eine größere Zeichenfläche: Ohne Angabe zeichnet ComfyUI mit 1024 px an
+der langen Kante, dabei verlieren kleine Figuren ihr Gesicht. `--gen-size 1008x2240` (in der Wunschliste
+`"gen_size": "1008x2240"`) zeichnet größer, mit denselben Seitenverhältnissen wie `--size`. Beide Zahlen müssen durch
+16 teilbar sein, zusammen höchstens 2,4 Millionen Pixel. Das dauert etwa zweieinhalb Minuten je Bild (RX 9070).
+
 ```powershell
 # Gemini (kostet pro Bild), mit Stil-Referenz; freigestellt wird in ComfyUI
 python gen_asset.py one --game comic-kitchen --name obst_birne --prompt "one single ripe green pear" `

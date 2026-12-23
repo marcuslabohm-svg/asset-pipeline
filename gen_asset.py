@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument("--name", required=True, help="ID des Assets, z. B. fruit_banana")
     one.add_argument("--prompt", required=True, help="nur der Inhalt; Stil kommt aus der Stil-Datei")
     one.add_argument("--size", help="Zielgröße, z. B. 512x512 (Standard: aus dem Stil)")
+    one.add_argument("--gen-size", help="lokal: Größe, in der ComfyUI zeichnet, z. B. 1008x2240 (Standard: lange Kante 1024)")
     one.add_argument("--variants", type=int, default=4, help="Anzahl Varianten (Standard 4)")
     one.add_argument("--seed", type=int, help="Start-Seed; ohne: zufällig")
     one.add_argument("--workflow", help="Workflow aus workflows/ (Standard: aus dem Stil)")
@@ -88,6 +89,7 @@ def cmd_one(args: argparse.Namespace) -> int:
         "id": args.name, "prompt": args.prompt, "size": args.size, "variants": args.variants,
         "seed": args.seed, "workflow": args.workflow, "backend": args.backend, "refs": args.ref or [],
         "transparent": False if args.opaque else None, "kind": args.kind, "strength": args.strength,
+        "gen_size": args.gen_size,
     }
     try:
         config = load_config()

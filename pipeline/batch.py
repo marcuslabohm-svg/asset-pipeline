@@ -14,7 +14,7 @@ from .comfy import TITLE_PROMPT, ComfyClient, ComfyRunError, ComfyUnreachable, W
 from .config import Config
 from .gemini import GeminiClient, GeminiError
 from .generate import Job, Result, candidates_dir, check_id, generate_gemini, generate_local, random_seed
-from .styles import Style, generation_size, parse_size
+from .styles import Style, generation_size, parse_gen_size, parse_size
 
 EXIT_OK = 0
 EXIT_RUN_FAILED = 1
@@ -63,6 +63,7 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
     try:
         check_id(asset_id)
         width, height = parse_size(wish.get("size") or style.default_size)
+        gen_size = None if wish.get("gen_size") is None else parse_gen_size(str(wish["gen_size"]))
     except ValueError as error:
         raise PlanError(str(error)) from None
     prompt = wish.get("prompt")
@@ -91,6 +92,8 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
             raise PlanError(f"{asset_id}: strength muss eine Zahl über 0 und höchstens 1 sein")
         if backend != "local" or not refs:
             raise PlanError(f"{asset_id}: strength gilt nur lokal mit Bildvorlage (refs)")
+    if gen_size is not None and backend != "local":
+        raise PlanError(f"{asset_id}: gen_size gilt nur lokal")
     seed = wish.get("seed")
     if seed is not None and (not isinstance(seed, int) or backend == "gemini"):
         raise PlanError(f"{asset_id}: seed muss eine Zahl sein und gilt nur lokal")
@@ -138,7 +141,7 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
                         + ("nimmt keine Bildvorlage (IN_IMAGE fehlt)" if refs else "braucht eine Bildvorlage (refs)"))
     if refs and strength is None:
         strength = workflow.strength
-    gen_width, gen_height = generation_size(width, height)
+    gen_width, gen_height = gen_size or generation_size(width, height)
     job = Job(  # no reference block in the prompt: the text encoder does not see the picture
         id=asset_id, game=style.game, prompt=prompt, prompt_full=style.full_prompt(prompt, workflow_transparent, kind),
         negative=style.negative, size=f"{width}x{height}", gen_width=gen_width, gen_height=gen_height,

@@ -117,7 +117,21 @@ def test_plan_local_with_template_picture(tmp_path, template, style, config):
     assert "Vorlage a.png (Stärke 0.4)" in describe(scene)
 
 
+def test_plan_takes_a_drawing_size(tmp_path, template, style, config):
+    wish = {"id": "x", "prompt": "a street", "refs": [template], "size": "1080x2400", "transparent": False}
+    usual = build_plan(wish, style, config, ref_base=tmp_path).job
+    assert max(usual.gen_width, usual.gen_height) == 1024
+    big = build_plan({**wish, "gen_size": "1008x2240"}, style, config, ref_base=tmp_path)
+    assert (big.job.gen_width, big.job.gen_height, big.job.size) == (1008, 2240, "1080x2400")
+    assert "1008x2240 -> Ziel 1080x2400" in describe(big)
+
+
 @pytest.mark.parametrize("extra, message", [
+    ({"gen_size": "1000x2240"}, "durch 16 teilbar"),
+    ({"gen_size": "2048x2048"}, "zu groß"),
+    ({"gen_size": "viel"}, "ungültig"),
+    ({"gen_size": 1024}, "ungültig"),
+    ({"gen_size": "1024x1024", "backend": "gemini"}, "nur lokal"),
     ({"refs": ["refs/a.png", "refs/a.png"]}, "genau eine Bildvorlage"),
     ({"workflow": "zimage_opaque"}, "nimmt keine Bildvorlage"),
     ({"workflow": "remove_bg"}, "erzeugt kein neues Bild"),
