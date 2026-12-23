@@ -28,6 +28,32 @@ def test_shipped_opaque_workflow_has_no_bg_removal():
     assert "RemoveBackground" not in workflow.class_types()
 
 
+@pytest.mark.parametrize("name, transparent", [("zimage_ref_opaque", False), ("zimage_ref_transparent", True)])
+def test_shipped_template_workflows_start_from_the_picture(name, transparent):
+    from pipeline.config import REPO_ROOT
+
+    workflow = load_workflow(REPO_ROOT / "workflows" / f"{name}.json")
+    assert workflow.problems() == [] and workflow.takes_image and 0 < workflow.strength < 1
+    assert ("RemoveBackground" in workflow.class_types()) is transparent
+    # picture -> scaled to the wanted size -> latent of the sampler, no empty latent left
+    ids = {node["class_type"]: node_id for node_id, node in workflow.nodes.items()}
+    assert workflow.node_by_title("IN_SEED")["inputs"]["latent_image"] == [ids["VAEEncode"], 0]
+    assert workflow.nodes[ids["VAEEncode"]]["inputs"]["pixels"] == [ids["ImageScale"], 0]
+    assert workflow.node_by_title("IN_SIZE")["inputs"]["image"] == [ids["LoadImage"], 0]
+    assert "EmptySD3LatentImage" not in ids
+    # every link points to a node that exists
+    links = [value for node in workflow.nodes.values() for value in node["inputs"].values() if isinstance(value, list)]
+    assert all(link[0] in workflow.nodes for link in links)
+
+
+def test_template_workflow_needs_a_strength(tmp_path):
+    from pipeline.config import REPO_ROOT
+
+    data = json.loads((REPO_ROOT / "workflows" / "zimage_ref_opaque.json").read_text(encoding="utf-8"))
+    del data["72"]["inputs"]["denoise"]
+    assert any("hat nicht denoise" in p for p in load_workflow(write(tmp_path, data, "zimage_ref_opaque")).problems())
+
+
 def test_missing_title_is_reported_with_hint(tmp_path, real_workflow, deep_copy):
     data = deep_copy(real_workflow)
     data["72"]["_meta"]["title"] = "KSampler"

@@ -1,10 +1,12 @@
+import io
 import json
 
 import pytest
+from PIL import Image
 
 import gen_asset
-from pipeline import requests_file
-from pipeline.batch import PlanError, build_plan, gemini_budget, run_batch
+from pipeline import log, requests_file
+from pipeline.batch import PlanError, build_plan, describe, gemini_budget, run_batch
 from pipeline.comfy import ComfyClient
 from pipeline.config import load_config
 from pipeline.gemini import GeminiClient
@@ -91,6 +93,46 @@ def test_plan_gemini_resolves_refs_against_repo(tmp_path, style, config):
     assert plan.job.prompt_full.endswith("no shadow on the ground.")
 
 
+@pytest.fixture
+def template(tmp_path):
+    """A game repo with one template picture: a red square on a transparent ground."""
+    (tmp_path / "refs").mkdir()
+    image = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+    image.paste((200, 30, 30, 255), (10, 10, 30, 30))
+    image.save(tmp_path / "refs" / "a.png")
+    return "refs/a.png"
+
+
+def test_plan_local_with_template_picture(tmp_path, template, style, config):
+    def plan(**extra):
+        return build_plan({"id": "x", "prompt": "a hero", "refs": [template], **extra}, style, config, ref_base=tmp_path)
+
+    default = plan()
+    assert default.job.backend == "local" and default.refs == [tmp_path / template]
+    assert default.job.workflow == "zimage_ref_transparent" and default.job.refs == [template]
+    assert default.job.strength == default.workflow.strength  # the workflow's own value ends up in the log
+    assert style.reference_suffix not in default.job.prompt_full
+    scene = plan(transparent=False, strength=0.4)
+    assert scene.job.workflow == "zimage_ref_opaque" and scene.job.strength == 0.4
+    assert "Vorlage a.png (Stärke 0.4)" in describe(scene)
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"refs": ["refs/a.png", "refs/a.png"]}, "genau eine Bildvorlage"),
+    ({"workflow": "zimage_opaque"}, "nimmt keine Bildvorlage"),
+    ({"workflow": "remove_bg"}, "erzeugt kein neues Bild"),
+    ({"workflow": "zimage_ref_opaque", "refs": []}, "braucht eine Bildvorlage"),
+    ({"strength": 0}, "über 0 und höchstens 1"),
+    ({"strength": 1.5}, "über 0 und höchstens 1"),
+    ({"strength": "viel"}, "über 0 und höchstens 1"),
+    ({"strength": 0.5, "refs": []}, "nur lokal mit Bildvorlage"),
+    ({"strength": 0.5, "backend": "gemini"}, "nur lokal mit Bildvorlage"),
+])
+def test_plan_rejects_bad_template_wishes(tmp_path, template, style, config, extra, message):
+    with pytest.raises(PlanError, match=message):
+        build_plan({"id": "x", "prompt": "p", "refs": [template], **extra}, style, config, ref_base=tmp_path)
+
+
 def test_plan_kind_hint_never_switches_backend(style, config):
     plan = build_plan({"id": "chef", "prompt": "a chef", "kind": "character"}, style, config)
     assert plan.job.backend == "local" and "für Gemini gedacht" in plan.hint
@@ -134,6 +176,30 @@ def test_batch_generates_open_local_wishes_only(tmp_path, style, config):
     assert (repo / "assets_gen/candidates/pear/v2.png").exists()
     assert (repo / "assets_gen/candidates/.gdignore").exists()
     assert runner.questions == [] and summary.exit_code == 0
+
+
+def test_batch_sends_the_template_once_and_starts_from_it(tmp_path, template, style, config):
+    repo = game(tmp_path, wish("scene", refs=[template], transparent=False, strength=0.4, variants=2))
+    runner = Runner(repo, style, config)
+    assert runner().exit_code == 0
+    session = runner.comfy_session
+    assert session.uploads == ["scene_ref.png"] and len(session.prompts) == 2
+    for prompt in session.prompts:
+        by_title = {node["_meta"]["title"]: node["inputs"] for node in prompt.values()}
+        assert by_title["IN_IMAGE"]["image"] == "scene_ref.png" and by_title["IN_SEED"]["denoise"] == 0.4
+    with Image.open(io.BytesIO(session.pictures[0])) as sent:  # the VAE sees no transparency: white, not black
+        assert sent.mode == "RGB" and sent.getpixel((0, 0)) == (255, 255, 255) and sent.getpixel((20, 20)) == (200, 30, 30)
+    assert gen_asset.main(["accept", "--repo", str(repo), "--id", "scene", "--variant", "2"]) == 0
+    entry = log.latest(repo, "scene")
+    assert entry["refs"] == [template] and entry["strength"] == 0.4 and entry["workflow"] == "zimage_ref_opaque"
+
+
+def test_batch_unreadable_template_fails_only_its_wish(tmp_path, style, config):
+    repo = game(tmp_path, wish("scene", refs=["broken.png"]), wish("apple"))
+    (repo / "broken.png").write_bytes(b"x")
+    summary = Runner(repo, style, config)()
+    assert summary.failed == [("scene", "Bildvorlage broken.png ist kein lesbares Bild.")]
+    assert statuses(repo) == {"scene": "open", "apple": "generated"}
 
 
 def test_batch_comfy_down_aborts_without_gemini(tmp_path, style, config, key):

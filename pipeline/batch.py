@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import requests_file
-from .comfy import ComfyClient, ComfyRunError, ComfyUnreachable, Workflow, WorkflowError, load_workflow
+from .comfy import TITLE_PROMPT, ComfyClient, ComfyRunError, ComfyUnreachable, Workflow, WorkflowError, load_workflow
 from .config import Config
 from .gemini import GeminiClient, GeminiError
 from .generate import Job, Result, candidates_dir, check_id, generate_gemini, generate_local, random_seed
@@ -22,6 +22,8 @@ EXIT_BAD_ARGS = 2
 EXIT_COMFY_UNREACHABLE = 3
 EXIT_WORKFLOW = 4
 MAX_VARIANTS = 16
+# Local workflow for a wish with a template picture: transparent? -> name
+REF_WORKFLOWS = {True: "zimage_ref_transparent", False: "zimage_ref_opaque"}
 
 
 class PlanError(Exception):
@@ -81,8 +83,14 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
         if not path.is_file():
             raise PlanError(f"Referenzbild {ref} fehlt")
         refs.append(path)
-    if refs and backend != "gemini":
-        raise PlanError(f"{asset_id}: Referenzbilder gibt es nur mit Backend gemini")
+    if len(refs) > 1 and backend == "local":
+        raise PlanError(f"{asset_id}: lokal geht genau eine Bildvorlage; mehrere Bilder vorher zu einem zusammensetzen")
+    strength = wish.get("strength")
+    if strength is not None:
+        if isinstance(strength, bool) or not isinstance(strength, (int, float)) or not 0 < strength <= 1:
+            raise PlanError(f"{asset_id}: strength muss eine Zahl über 0 und höchstens 1 sein")
+        if backend != "local" or not refs:
+            raise PlanError(f"{asset_id}: strength gilt nur lokal mit Bildvorlage (refs)")
     seed = wish.get("seed")
     if seed is not None and (not isinstance(seed, int) or backend == "gemini"):
         raise PlanError(f"{asset_id}: seed muss eine Zahl sein und gilt nur lokal")
@@ -111,7 +119,11 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
         )
         return Plan(job=job, workflow=workflow, refs=refs, hint=hint)
 
-    workflow_name = wish.get("workflow") or ("zimage_opaque" if transparent is False else style.default_workflow)
+    if refs:
+        standard = REF_WORKFLOWS[transparent is not False]
+    else:
+        standard = "zimage_opaque" if transparent is False else style.default_workflow
+    workflow_name = wish.get("workflow") or standard
     workflow_path = config.workflows_dir / f"{workflow_name}.json"
     if not workflow_path.exists():
         raise PlanError(f"Workflow {workflow_path.name} fehlt in {config.workflows_dir}")
@@ -119,14 +131,22 @@ def build_plan(wish: dict[str, Any], style: Style, config: Config, ref_base: Pat
     workflow_transparent = "RemoveBackground" in workflow.class_types()
     if transparent is not None and transparent != workflow_transparent:
         raise PlanError(f"{asset_id}: transparent={str(transparent).lower()} passt nicht zu Workflow {workflow_name}")
+    if TITLE_PROMPT not in workflow.titles:
+        raise PlanError(f"{asset_id}: Workflow {workflow_name} erzeugt kein neues Bild ({TITLE_PROMPT} fehlt)")
+    if workflow.takes_image != bool(refs):
+        raise PlanError(f"{asset_id}: Workflow {workflow_name} "
+                        + ("nimmt keine Bildvorlage (IN_IMAGE fehlt)" if refs else "braucht eine Bildvorlage (refs)"))
+    if refs and strength is None:
+        strength = workflow.strength
     gen_width, gen_height = generation_size(width, height)
-    job = Job(
+    job = Job(  # no reference block in the prompt: the text encoder does not see the picture
         id=asset_id, game=style.game, prompt=prompt, prompt_full=style.full_prompt(prompt, workflow_transparent, kind),
         negative=style.negative, size=f"{width}x{height}", gen_width=gen_width, gen_height=gen_height,
         workflow=workflow_name, variants=variants, seed=seed if seed is not None else random_seed(),
         transparent=workflow_transparent, padding_pct=style.padding_pct,
+        refs=[str(r) for r in wish.get("refs") or []], strength=strength,
     )
-    return Plan(job=job, workflow=workflow, hint=hint)
+    return Plan(job=job, workflow=workflow, refs=refs, hint=hint)
 
 
 def execute(plan: Plan, folder: Path, comfy: ComfyClient | None, gemini: GeminiClient | None,
@@ -135,7 +155,7 @@ def execute(plan: Plan, folder: Path, comfy: ComfyClient | None, gemini: GeminiC
         assert gemini is not None
         return generate_gemini(plan.job, gemini, plan.refs, folder, comfy, plan.workflow, progress)
     assert comfy is not None and plan.workflow is not None
-    return generate_local(plan.job, plan.workflow, comfy, folder, progress)
+    return generate_local(plan.job, plan.workflow, comfy, folder, progress, template=next(iter(plan.refs), None))
 
 
 def describe(plan: Plan) -> str:
@@ -144,7 +164,8 @@ def describe(plan: Plan) -> str:
         refs = f", {len(plan.refs)} Referenzbild(er)" if plan.refs else ""
         return f"{job.id}: {job.variants} Gemini-Bild(er), kostenpflichtig, Ziel {job.size}{refs}"
     count = "1 Variante" if job.variants == 1 else f"{job.variants} Varianten"
-    return f"{job.id}: {count} mit {job.workflow}, {job.gen_width}x{job.gen_height} -> Ziel {job.size}"
+    template = f", Vorlage {plan.refs[0].name} (Stärke {job.strength:g})" if plan.refs else ""
+    return f"{job.id}: {count} mit {job.workflow}, {job.gen_width}x{job.gen_height} -> Ziel {job.size}{template}"
 
 
 @dataclass

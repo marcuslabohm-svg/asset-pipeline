@@ -25,7 +25,8 @@ GENERATION_TITLES = (TITLE_PROMPT, TITLE_SEED, TITLE_SIZE, TITLE_OUT)
 IMAGE_ONLY_WORKFLOWS = {"remove_bg": (TITLE_IMAGE, TITLE_OUT)}
 
 # Workflow names the README promises. Only the default workflow is mandatory.
-KNOWN_WORKFLOWS = ("zimage_transparent", "zimage_opaque", "sdxl_icon", "flux_schnell", "remove_bg")
+KNOWN_WORKFLOWS = ("zimage_transparent", "zimage_opaque", "zimage_ref_transparent", "zimage_ref_opaque",
+                   "sdxl_icon", "flux_schnell", "remove_bg")
 
 RENAME_HINT = (
     "In ComfyUI: Rechtsklick auf den Node -> Title, den Namen eintragen, "
@@ -36,6 +37,7 @@ RENAME_HINT = (
 SEED_INPUTS = ("seed", "noise_seed")
 SIZE_INPUTS = ("width", "height")
 PROMPT_INPUTS = ("text", "prompt")
+STRENGTH_INPUT = "denoise"  # of the sampler (IN_SEED): share of the template picture that is redrawn
 
 
 class WorkflowError(Exception):
@@ -62,6 +64,16 @@ class Workflow:
         if not ids:
             raise WorkflowError(f"{self.path.name}: Node mit Titel {title} fehlt. {RENAME_HINT}")
         return self.nodes[ids[0]]
+
+    @property
+    def takes_image(self) -> bool:
+        """The picture starts from a template (img2img) instead of from noise alone."""
+        return bool(self.titles.get(TITLE_IMAGE))
+
+    @property
+    def strength(self) -> float:
+        """Strength as saved in the workflow: 0 keeps the template picture, 1 ignores it."""
+        return float(self.node_by_title(TITLE_SEED)["inputs"][STRENGTH_INPUT])
 
     def class_types(self) -> set[str]:
         return {node["class_type"] for node in self.nodes.values()}
@@ -98,6 +110,11 @@ class Workflow:
             node_inputs = self.nodes[node_id].get("inputs", {})
             if not all(name in node_inputs for name in SIZE_INPUTS):
                 issues.append(f"{TITLE_SIZE} (Node {node_id}) hat nicht width und height.")
+        if self.takes_image:
+            for node_id in self.titles.get(TITLE_SEED, []):
+                if STRENGTH_INPUT not in self.nodes[node_id].get("inputs", {}):
+                    issues.append(f"{TITLE_SEED} (Node {node_id}) hat nicht {STRENGTH_INPUT}: "
+                                  "ohne ihn lässt sich nicht einstellen, wie stark die Vorlage verändert wird.")
         for node_id in self.titles.get(TITLE_OUT, []):
             if self.nodes[node_id]["class_type"] not in ("SaveImage", "PreviewImage"):
                 issues.append(f"{TITLE_OUT} (Node {node_id}) muss ein Save Image-Node sein.")
@@ -251,8 +268,10 @@ def _describe_error(status: dict[str, Any]) -> str:
 
 
 def apply_inputs(workflow: Workflow, prompt: str, seed: int, width: int, height: int,
-                 negative: str = "", filename_prefix: str = "") -> dict[str, Any]:
-    """A copy of the workflow with prompt, seed and size filled into the titled nodes."""
+                 negative: str = "", filename_prefix: str = "", image: str = "",
+                 strength: float | None = None) -> dict[str, Any]:
+    """A copy of the workflow with prompt, seed and size filled into the titled nodes; for a workflow
+    with a template picture also its uploaded name and the strength (None = as in the workflow)."""
     nodes = copy.deepcopy(workflow.nodes)
 
     def set_first(title: str, names: tuple[str, ...], value: Any) -> None:
@@ -266,6 +285,10 @@ def apply_inputs(workflow: Workflow, prompt: str, seed: int, width: int, height:
     size_inputs["width"], size_inputs["height"] = width, height
     if negative and workflow.titles.get(TITLE_NEGATIVE):
         set_first(TITLE_NEGATIVE, PROMPT_INPUTS, negative)
+    if image:
+        set_first(TITLE_IMAGE, ("image",), image)
+    if strength is not None:
+        set_first(TITLE_SEED, (STRENGTH_INPUT,), strength)
     if filename_prefix:
         out = nodes[workflow.titles[TITLE_OUT][0]]["inputs"]
         if "filename_prefix" in out:
