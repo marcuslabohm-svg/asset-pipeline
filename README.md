@@ -131,7 +131,9 @@ python gen_asset.py one --game comic-kitchen-runner --name app_icon --prompt "a 
 In der Wunschliste heißt das `"refs": ["assets_gen/refs/app_icon.png"], "strength": 0.4`. Lokal geht genau eine
 Vorlage; mehrere Bilder vorher zu einem zusammensetzen. Transparente Stellen der Vorlage werden weiß.
 Ist die Vorlage schon eine fertige Zeichnung, passen 0.35 bis 0.4: Ab 0.5 ändern sich Muster und Fell
-(Vergleich am App-Icon des Runners).
+(Vergleich am App-Icon des Runners). Sind mehrere Figuren im Bild, eher 0.3: Mit 0.35 bekam eine davon andere
+Beine (Startbild des Runners). Kleinteile, die in der Vorlage nur halb zu sehen sind, werden zu Unsinn; besser
+ganz verdecken oder weglassen.
 Die Vorlage gehört ins Spiele-Repo, sonst kann `redo` das Bild nicht wiederholen.
 
 Bilder über den ganzen Bildschirm brauchen eine größere Zeichenfläche: Ohne Angabe zeichnet ComfyUI mit 1024 px an
