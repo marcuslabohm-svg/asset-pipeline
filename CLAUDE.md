@@ -110,6 +110,7 @@ Reihenfolge für Assets mit `transparent: true`:
 
 Hintergründe (`transparent: false`): nur auf Zielgröße skalieren/zuschneiden (Mitte), danach ebenfalls `strip_metadata`.
 Generiert wird in der nativen Modellgröße (Z-Image/SDXL/Flux: 1024 px Kante), erst danach skaliert.
+Ein Wunsch kann mit `gen_size` eine andere Zeichengröße verlangen (Bilder über den ganzen Bildschirm).
 
 ## Wunschliste im Spiele-Repo (`assets_gen/requests.json`)
 
@@ -140,6 +141,7 @@ nur auf dem PC. Format:
 - `refs` lokal: genau ein Bild als Vorlage, gezeichnet mit `zimage_ref_transparent` oder (bei
   `"transparent": false`) `zimage_ref_opaque`. Mehrere Bilder setzt das Spiele-Repo vorher zu einem zusammen.
   Optional `strength` (über 0 bis 1): Anteil, der neu gezeichnet wird; Standard ist `denoise` im Workflow.
+  Optional `gen_size` (nur lokal, z. B. `"1008x2240"`): Größe, in der ComfyUI zeichnet; durch 16 teilbar.
   Die Vorlage liegt im Spiele-Repo unter `assets_gen/refs/` und wird committet, `redo` braucht sie.
   Der Referenz-Satz des Stils gilt nur für Gemini: Der Text-Encoder von Z-Image sieht das Bild nicht.
 - `status`: `open` -> `generated` (Kandidaten liegen bereit) -> `accepted` / `rejected`.
